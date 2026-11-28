@@ -91,6 +91,15 @@ public class LineWebhookController {
     // ตั้งใจแยกจากกลุ่มของ flow — ดูรายละเอียดที่ AdminGroup
     private final String PANIC_ADMIN_GROUP_ID = AdminGroup.PANIC_GROUP_ID;
 
+    // โค้ดบริการที่อยู่ใน postback ของการ์ด (service=...) — ต้องตรงกับ toServiceCode
+    private static final String BALLOON_CODE = "balloon";
+    private static final String ICLOUD_CODE = "icloud";
+    private static final java.util.Set<String> APPROVE_ACTIONS = java.util.Set.of("approve", "approve_doc", "approve_credit");
+    private static final java.util.Set<String> REJECT_ACTIONS = java.util.Set.of("reject", "reject_credit");
+
+    private static final String PHOTO_REJECTED_CUSTOMER_MESSAGE =
+            "ต้องขออภัยด้วยนะครับ 🙏 จากการตรวจสอบรูปภาพ สภาพเครื่องยังไม่ตรงตามเงื่อนไขการรับเครื่องของทางร้านครับ หากมีข้อสงสัยสอบถามแอดมินเพิ่มเติมได้เลยครับ";
+
     // บริการตั้งต้น — ใช้เติมกลับตอนแอดมินคืนบอทให้ลูกค้าที่ serviceName หาย
     // (ลูกค้าจำนำ iCloud มี serviceName ติดอยู่เสมอ จึงกลับเข้า flow จำนำ iCloud ของตัวเองได้ถูก)
     private static final String BALLOON_SERVICE = "ผ่อนบอลลูน";
@@ -347,12 +356,13 @@ public class LineWebhookController {
             Map<String, String> dataMap = parsePostbackData(postbackData);
             String action = dataMap.get("action");
             String targetUserId = dataMap.get("userId");
+            String cardService = dataMap.get("service"); // balloon / icloud / general — มาจากการ์ดที่แอดมินกด
 
             if (targetUserId == null || action == null) return;
 
             String customerName = getCustomerName(targetUserId);
             PostbackResult result = conversationLockService.callLocked(targetUserId,
-                    () -> processPostbackAction(action, targetUserId, customerName));
+                    () -> processPostbackAction(action, cardService, targetUserId, customerName));
 
             // ตอบแอดมินในกลุ่ม
             messagingApiClient.replyMessage(new ReplyMessageRequest(
@@ -372,7 +382,30 @@ public class LineWebhookController {
     }
 
     PostbackResult processPostbackAction(String action, String targetUserId, String customerName) {
+        return processPostbackAction(action, null, targetUserId, customerName);
+    }
+
+    PostbackResult processPostbackAction(String action, String cardService, String targetUserId, String customerName) {
         UserState state = userStateService.loadOrCreate(targetUserId);
+
+        boolean isApprove = APPROVE_ACTIONS.contains(action);
+        boolean isReject = REJECT_ACTIONS.contains(action);
+        if (isApprove || isReject) {
+            // 🛡️ การ์ดเป็นของบริการหนึ่ง แต่ลูกค้าเปลี่ยนไปอีกบริการแล้ว → ห้ามทำอะไร
+            // (เช่นกดการ์ดบอลลูนกับลูกค้าที่ตอนนี้อยู่จำนำ iCloud จะพาไปขั้นราคาบอลลูนผิดๆ)
+            String customerService = toServiceCode(state.getServiceName());
+            if (isFlowService(cardService) && isFlowService(customerService) && !cardService.equals(customerService)) {
+                return new PostbackResult("⚠️ การ์ดนี้เป็นเคส " + serviceLabel(cardService)
+                        + " แต่ตอนนี้ลูกค้า (" + customerName + ") อยู่บริการ " + serviceLabel(customerService)
+                        + " แล้ว — ระบบไม่ได้ทำอะไรครับ", null);
+            }
+            if (ICLOUD_CODE.equals(cardService)) {
+                return isApprove
+                        ? approveIcloudPhoto(state, customerName)
+                        : rejectIcloudPhoto(state, customerName);
+            }
+        }
+
         return switch (action) {
             case "approve", "approve_doc", "approve_credit" ->
                     approveCase(state, targetUserId, customerName);
@@ -405,13 +438,53 @@ public class LineWebhookController {
                 customerMessage);
     }
 
+    // ==========================================
+    // 🔒 จำนำ iCloud — ปุ่มบนการ์ดตรวจรูปรอบเครื่อง
+    // ทำงานเฉพาะตอนลูกค้ารอตรวจรูปอยู่จริงเท่านั้น (กดซ้ำ / การ์ดเก่า / ลูกค้าเริ่มใหม่ไปแล้ว → ไม่ทำอะไร)
+    // ==========================================
+    private PostbackResult approveIcloudPhoto(UserState state, String customerName) {
+        if (!isWaitingForIcloudPhotoCheck(state)) return icloudCardNoLongerPending(state, customerName);
+
+        state.setCurrentState("ADMIN_MODE"); // แอดมินคุยรายละเอียดการจำนำต่อในแชทเอง — บอทเงียบ
+        state.setPreviousState(null);
+        clearFollowUpReminder(state);
+        userStateRepository.save(state);
+        return new PostbackResult(
+                "✅ รูปรอบเครื่องผ่าน — 🔒 จำนำ iCloud (ลูกค้า: " + customerName + ")\n"
+                        + "บอทแจ้งลูกค้าแล้ว แอดมินคุยรายละเอียดการจำนำต่อในแชทได้เลยครับ",
+                "แอดมินตรวจสอบรูปรอบเครื่องผ่านเรียบร้อยครับ ✨ เดี๋ยวแอดมินแจ้งรายละเอียดการจำนำให้ต่อนะครับ 🙏🏻");
+    }
+
+    private PostbackResult rejectIcloudPhoto(UserState state, String customerName) {
+        if (!isWaitingForIcloudPhotoCheck(state)) return icloudCardNoLongerPending(state, customerName);
+
+        state.setCurrentState("REJECTED");
+        clearFollowUpReminder(state);
+        userStateRepository.save(state);
+        return new PostbackResult(
+                "❌ รูปรอบเครื่องไม่ผ่าน — 🔒 จำนำ iCloud (ลูกค้า: " + customerName + ")\n(บอทแจ้งลูกค้าแล้ว)",
+                PHOTO_REJECTED_CUSTOMER_MESSAGE);
+    }
+
+    private boolean isWaitingForIcloudPhotoCheck(UserState state) {
+        return "ADMIN_PHOTO_CHECK".equals(state.getCurrentState())
+                && ICLOUD_CODE.equals(toServiceCode(state.getServiceName()));
+    }
+
+    private PostbackResult icloudCardNoLongerPending(UserState state, String customerName) {
+        return new PostbackResult(
+                "⚠️ เคส 🔒 จำนำ iCloud ของลูกค้า (" + customerName + ") ไม่ได้รอตรวจรูปแล้ว"
+                        + " (อาจกดปุ่มไปแล้ว หรือลูกค้าเริ่มใหม่) — ระบบไม่ได้ทำอะไรเพิ่มครับ",
+                null);
+    }
+
     private PostbackResult rejectCase(UserState state, String customerName) {
         boolean isPhotoCheck = "ADMIN_PHOTO_CHECK".equals(state.getCurrentState());
         String adminMessage = isPhotoCheck
                 ? "❌ ปฏิเสธสภาพเครื่องเรียบร้อยครับ (ลูกค้า: " + customerName + ")\n(บอทแจ้งลูกค้าแล้ว)"
                 : "❌ เคสนี้ถูกปฏิเสธเรียบร้อยครับ (ลูกค้า: " + customerName + ")";
         String customerMessage = isPhotoCheck
-                ? "ต้องขออภัยด้วยนะครับ 🙏 จากการตรวจสอบรูปภาพ สภาพเครื่องยังไม่ตรงตามเงื่อนไขการรับเครื่องของทางร้านครับ หากมีข้อสงสัยสอบถามแอดมินเพิ่มเติมได้เลยครับ"
+                ? PHOTO_REJECTED_CUSTOMER_MESSAGE
                 : "ต้องขออภัยด้วยนะครับ 🙏 จากการตรวจสอบข้อมูล ยังไม่ผ่านเกณฑ์การพิจารณาครับ หากมีข้อสงสัยสอบถามแอดมินได้เลยครับ";
         state.setCurrentState("REJECTED");
         clearFollowUpReminder(state);
@@ -479,9 +552,17 @@ public class LineWebhookController {
      */
     private String toServiceCode(String serviceName) {
         if (serviceName == null || serviceName.isBlank()) return "general";
-        if (serviceName.contains("บอลลูน")) return "balloon";
-        if (serviceName.contains("iCloud") || serviceName.contains("จำนำ")) return "icloud";
+        if (serviceName.contains("บอลลูน")) return BALLOON_CODE;
+        if (serviceName.contains("iCloud") || serviceName.contains("จำนำ")) return ICLOUD_CODE;
         return "general";
+    }
+
+    private boolean isFlowService(String serviceCode) {
+        return BALLOON_CODE.equals(serviceCode) || ICLOUD_CODE.equals(serviceCode);
+    }
+
+    private String serviceLabel(String serviceCode) {
+        return ICLOUD_CODE.equals(serviceCode) ? "🔒 จำนำ iCloud" : "🎈 ผ่อนบอลลูน";
     }
 
     /**

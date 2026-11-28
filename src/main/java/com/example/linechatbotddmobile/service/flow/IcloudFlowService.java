@@ -1,5 +1,6 @@
 package com.example.linechatbotddmobile.service.flow;
 
+import com.example.linechatbotddmobile.config.AdminGroup;
 import com.example.linechatbotddmobile.dto.ExtractedData;
 import com.example.linechatbotddmobile.entity.UserState;
 import com.example.linechatbotddmobile.repository.UserStateRepository;
@@ -7,6 +8,7 @@ import com.example.linechatbotddmobile.service.ai.AiDataExtractorService;
 import com.example.linechatbotddmobile.service.ai.AiScreeningService;
 import com.example.linechatbotddmobile.service.ai.AiScreeningService.ScreeningAnswer;
 import com.example.linechatbotddmobile.service.line.LineMessageService;
+import com.example.linechatbotddmobile.service.line.LineProfileService;
 import com.example.linechatbotddmobile.util.ChatReply;
 import com.example.linechatbotddmobile.util.IphoneModelPolicy;
 import com.example.linechatbotddmobile.util.IphoneModelResolver;
@@ -27,12 +29,14 @@ import java.util.regex.Pattern;
  *   1) ทักทาย + ถาม รุ่น/ความจุ, จังหวัด, อายุ (ถามพร้อมกัน ลูกค้าตอบรวดเดียวหรือแยกหลายข้อความก็ได้)
  *   2) ถาม เคยซ่อม / มีการชำรุด
  *   3) ถาม ติดผ่อนร้าน / ติดจำนำไอคราว / ติดรีไฟแนนซ์
- *   4) ขอแคปการตั้งค่าหน้าหลัก + รูปรอบเครื่อง (แนบรูปคู่มือ 2 รูป) → จบ flow ทันที
+ *   4) ขอแคปการตั้งค่าหน้าหลัก + รูปรอบเครื่อง (แนบรูปคู่มือ 2 รูป)
+ *   5) ลูกค้าส่งรูปชุดแรกเข้ามา → ส่ง "การ์ดตรวจรูปรอบเครื่อง 🔒 จำนำ iCloud" เข้ากลุ่มแอดมิน 1 ใบ
+ *      แล้วพักบอทที่ ADMIN_PHOTO_CHECK (ปุ่ม ✅ รูปผ่าน / ❌ ไม่ผ่าน จัดการที่ LineWebhookController)
  *
  * ⚠️ ตามที่ร้านกำหนด:
- *    - flow นี้ "ไม่ส่งการ์ดแจ้งเตือนเข้ากลุ่มแอดมินเลย" ทุกกรณี — แอดมินเข้ามาดูแชทและจัดการต่อเอง
- *    - ขอรูปแล้วจบเลย ไม่ต้องให้ลูกค้าพิมพ์ "ครบแล้ว" (ไม่มีอะไรต้องไปแจ้งแอดมินต่อ)
- *    ทุกทางออกของ flow พักบอทไว้ที่ ADMIN_MODE (บอทเงียบ) — รูปที่ลูกค้าทยอยส่งมา บอทจะไม่ตอบทับแอดมิน
+ *    - การ์ดแอดมินมี "ใบเดียว" คือการ์ดตรวจรูปรอบเครื่อง — ทางออกอื่นทั้งหมด (ไม่ผ่านเกณฑ์ / ตอบไม่ชัด)
+ *      ไม่ส่งการ์ด แอดมินเข้ามาดูแชทและจัดการเอง (พักบอทที่ ADMIN_MODE)
+ *    - ไม่ต้องให้ลูกค้าพิมพ์ "ครบแล้ว" — การ์ดออกเองตอนรูปชุดแรกมาถึง รูปที่ส่งตามมาไม่ทำให้การ์ดซ้ำ
  *
  * ชื่อ state ใช้ชื่อเดิมของ flow เวอร์ชันก่อน (เวอร์ชันถามทีละข้อ) เพื่อให้ลูกค้าที่คุยค้างอยู่ตอน deploy
  * เดินต่อได้โดยไม่สะดุด และขึ้นต้นด้วย STEP_ ให้ระบบส่วนกลาง (เช็คคุยค้างกลาง flow / ปุ่มคืนบอท) ทำงานได้
@@ -56,7 +60,10 @@ public class IcloudFlowService implements ServiceFlowHandler {
     static final String BASIC_INFO_STATE = "STEP_2_CAPACITY";        // รอ รุ่น/ความจุ/จังหวัด/อายุ
     static final String CONDITION_STATE = "STEP_6_FACEID";           // รอคำตอบ เคยซ่อม/ชำรุด
     static final String INSTALLMENT_STATE = "STEP_8_DEVICE_PHOTOS";  // รอคำตอบ ติดผ่อน/จำนำ/รีไฟแนนซ์
+    static final String PHOTO_WAIT_STATE = "STEP_9_ICLOUD_PHOTOS";    // ขอรูปแล้ว รอรูปชุดแรก
     static final String ADMIN_MODE = "ADMIN_MODE";
+    static final String ADMIN_PHOTO_CHECK = "ADMIN_PHOTO_CHECK";      // ส่งการ์ดแล้ว รอแอดมินกดปุ่ม
+    static final String IMAGE_MESSAGE = "[รูปภาพ]";                    // LineWebhookController ส่งคำนี้แทนรูปที่ลูกค้าส่ง
 
     // state ของ flow เวอร์ชันก่อน (ถามทีละข้อ) — รับไว้เฉพาะลูกค้าที่ค้างอยู่ตอน deploy
     private static final String LEGACY_PROVINCE_STATE = "STEP_3_PROVINCE";
@@ -94,6 +101,9 @@ public class IcloudFlowService implements ServiceFlowHandler {
     private final LineMessageService lineMessageService;
     private final AiDataExtractorService aiDataExtractorService;
     private final AiScreeningService aiScreeningService;
+    private final LineProfileService lineProfileService;
+
+    private static final String ADMIN_GROUP_ID = AdminGroup.MAIN_GROUP_ID; // กลุ่มเดียวกับการ์ดผ่อนบอลลูน
 
     @Override
     public boolean supports(String serviceName) {
@@ -110,7 +120,7 @@ public class IcloudFlowService implements ServiceFlowHandler {
         String state = userState.getCurrentState() != null ? userState.getCurrentState() : START_STATE;
         String msg = userMessage.trim();
 
-        if (ADMIN_MODE.equals(state) || "ADMIN_PHOTO_CHECK".equals(state) || "REJECTED".equals(state)) {
+        if (ADMIN_MODE.equals(state) || ADMIN_PHOTO_CHECK.equals(state) || "REJECTED".equals(state)) {
             return null; // แอดมินดูแลอยู่ → บอทเงียบ
         }
 
@@ -128,7 +138,7 @@ public class IcloudFlowService implements ServiceFlowHandler {
             case CONDITION_STATE -> screenCondition(userState, msg);
             case LEGACY_FACE_ID_STATE -> askInstallment(userState); // เวอร์ชันนี้ไม่ถาม Face ID แล้ว
             case INSTALLMENT_STATE -> screenInstallment(userState, msg);
-            case LEGACY_PHOTO_STATE -> finishWithoutReply(userState); // เคยขอรูปไปแล้ว → จบให้แอดมินดูเอง
+            case PHOTO_WAIT_STATE, LEGACY_PHOTO_STATE -> receivePhotos(userState, msg); // เวอร์ชันแรกก็รอรูปที่สเต็ปนี้
             default -> {
                 // state ที่ flow นี้ไม่มี (เช่น สเต็ปท้ายของผ่อนบอลลูน) → เริ่มคัดกรองใหม่ แทนการปล่อยลูกค้าค้าง
                 log.warn("🔒 [iCloud] state ที่ไม่รู้จัก userId={} state={} → เริ่มคัดกรองใหม่",
@@ -303,17 +313,16 @@ public class IcloudFlowService implements ServiceFlowHandler {
             return handleRetryLogic(userState,
                     "รบกวนยืนยันอีกครั้งนะครับ 🙏🏻 เช่น 'ไม่ติดอะไรครับ' หรือ 'เครื่องเปล่าครับ'");
         }
-        return requestPhotosAndFinish(userState);
+        return requestPhotos(userState);
     }
 
     // ══════════════════════════════════════════════════════════
-    // 4) ขอแคปตั้งค่า + รูปรอบเครื่อง → จบ flow ทันที (ไม่รอ "ครบแล้ว" ไม่ส่งการ์ด)
+    // 4) ขอแคปตั้งค่า + รูปรอบเครื่อง → รอรูปชุดแรก
     // ══════════════════════════════════════════════════════════
-    private String requestPhotosAndFinish(UserState userState) {
+    private String requestPhotos(UserState userState) {
         userState.setRetryCount(0);
         userState.setPreviousState(null);
-        userState.setCurrentState(ADMIN_MODE);
-        log.info("🔒 [iCloud] คัดกรองครบ ขอรูปแล้วพักบอทให้แอดมินดูเอง (ไม่ส่งการ์ด) userId={}", userState.getLineUserId());
+        userState.setCurrentState(PHOTO_WAIT_STATE);
 
         // ส่งข้อความ + รูปคู่มือใน push เดียว ให้ข้อความขึ้นก่อนรูปเหมือนแชทแอดมิน
         boolean sent = lineMessageService.trySendTextWithImages(userState.getLineUserId(), PHOTO_REQUEST,
@@ -322,10 +331,37 @@ public class IcloudFlowService implements ServiceFlowHandler {
         return sent ? null : PHOTO_REQUEST;
     }
 
-    private String finishWithoutReply(UserState userState) {
+    // ══════════════════════════════════════════════════════════
+    // 5) รูปชุดแรกมาถึง → ส่งการ์ดตรวจรูปให้แอดมิน 1 ใบ แล้วรอแอดมินกดปุ่ม
+    // ══════════════════════════════════════════════════════════
+    private String receivePhotos(UserState userState, String msg) {
+        if (!IMAGE_MESSAGE.equals(msg)) {
+            // ระหว่างรอรูป ข้อความตัวอักษรไม่ต้องตอบ (เหมือนตอนแอดมินดูแล) — ไม่นับเป็นตอบผิด ไม่ส่งการ์ด
+            return null;
+        }
+
         userState.setRetryCount(0);
-        userState.setCurrentState(ADMIN_MODE);
-        return null;
+        userState.setPreviousState(PHOTO_WAIT_STATE); // ปุ่ม "คืนบอท" จะพากลับมารอรูปได้
+        userState.setCurrentState(ADMIN_PHOTO_CHECK);  // รูปที่ส่งตามมาหลังจากนี้ บอทเงียบ = ไม่มีการ์ดซ้ำ
+
+        String userId = userState.getLineUserId();
+        lineMessageService.sendIcloudPhotoCheckCard(
+                ADMIN_GROUP_ID,
+                lineProfileService.getDisplayName(userId),
+                userId,
+                describeDevice(userState),
+                userState.getProvince(),
+                userState.getAge() != null ? userState.getAge() + " ปี" : null);
+        log.info("🔒 [iCloud] ได้รับรูปรอบเครื่อง ส่งการ์ดตรวจรูปให้แอดมินแล้ว userId={}", userId);
+
+        return getWaitMessage("ได้รับรูปเรียบร้อยครับ 📸 เดี๋ยวแอดมินตรวจสอบรูปรอบเครื่องให้นะครับ");
+    }
+
+    private String describeDevice(UserState userState) {
+        String model = userState.getDeviceModel() != null
+                ? "iPhone " + IphoneModelResolver.displayName(userState.getDeviceModel())
+                : "ไม่ทราบรุ่น";
+        return userState.getCapacity() != null ? model + " " + userState.getCapacity() : model;
     }
 
     // ══════════════════════════════════════════════════════════

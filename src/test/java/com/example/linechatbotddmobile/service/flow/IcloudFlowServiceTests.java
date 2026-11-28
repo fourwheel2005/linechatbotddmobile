@@ -8,6 +8,7 @@ import com.example.linechatbotddmobile.service.ai.AiScreeningService;
 import com.example.linechatbotddmobile.service.ai.AiScreeningService.ScreeningAnswer;
 import com.example.linechatbotddmobile.service.ai.AiScreeningService.ScreeningType;
 import com.example.linechatbotddmobile.service.line.LineMessageService;
+import com.example.linechatbotddmobile.service.line.LineProfileService;
 import com.example.linechatbotddmobile.util.ChatReply;
 import com.example.linechatbotddmobile.util.IphoneModelPolicy;
 import org.junit.jupiter.api.AfterEach;
@@ -35,10 +36,11 @@ import static org.mockito.Mockito.when;
  * Requirement จากทางร้าน:
  *   1) ใช้ข้อความตามภาพแชทแอดมิน: ทักทาย → (รุ่น กี่กิ๊ก / จังหวัด / อายุ) → (เคยซ่อม / ชำรุด)
  *      → (ติดผ่อน / ติดจำนำไอคราว / ติดรีไฟแนนซ์) → ขอแคปการตั้งค่าหน้าหลัก + รูปรอบเครื่อง พร้อมรูปคู่มือ 2 รูป
- *   2) ขอรูปแล้วจบเลย ไม่ต้องให้ลูกค้าพิมพ์ "ครบแล้ว"
- *   3) ไม่ส่งการ์ดแจ้งเตือนให้แอดมินเลย — แอดมินเข้ามาดูแชทเอง
+ *   2) ไม่ต้องให้ลูกค้าพิมพ์ "ครบแล้ว" — รูปชุดแรกมาถึง → ส่งการ์ดตรวจรูป 🔒 จำนำ iCloud ให้แอดมิน 1 ใบ
+ *   3) ทางออกอื่นทั้งหมดไม่ส่งการ์ด — แอดมินเข้ามาดูแชทเอง
  *
- * ทุกเทสต์ตรวจท้ายสุด (tearDown) ว่าไม่มีการ์ดใดๆ ถูกส่งออกไป
+ * ทุกเทสต์ตรวจท้ายสุด (tearDown) ว่าไม่มีการ์ดของบอลลูน/การ์ดฉุกเฉินถูกส่ง
+ * และการ์ดตรวจรูปจำนำ iCloud ออกเฉพาะเทสต์ที่คาดไว้เท่านั้น
  */
 class IcloudFlowServiceTests {
 
@@ -49,6 +51,7 @@ class IcloudFlowServiceTests {
     private AiDataExtractorService aiDataExtractorService;
     private AiScreeningService aiScreeningService;
     private IcloudFlowService service;
+    private boolean expectPhotoCheckCard;
 
     @BeforeEach
     void setUp() {
@@ -58,12 +61,19 @@ class IcloudFlowServiceTests {
         aiScreeningService = Mockito.mock(AiScreeningService.class);
         extractorReturns(nothing());
         when(lineMessageService.trySendTextWithImages(anyString(), anyString(), anyList())).thenReturn(true);
+        LineProfileService lineProfileService = Mockito.mock(LineProfileService.class);
+        when(lineProfileService.getDisplayName(USER_ID)).thenReturn("คุณทดสอบ");
+        expectPhotoCheckCard = false;
 
-        service = new IcloudFlowService(userStateRepository, lineMessageService, aiDataExtractorService, aiScreeningService);
+        service = new IcloudFlowService(userStateRepository, lineMessageService, aiDataExtractorService,
+                aiScreeningService, lineProfileService);
     }
 
     @AfterEach
-    void noAdminCardIsEverSent() {
+    void onlyTheIcloudPhotoCheckCardIsEverSent() {
+        if (!expectPhotoCheckCard) {
+            verify(lineMessageService, never()).sendIcloudPhotoCheckCard(any(), any(), any(), any(), any(), any());
+        }
         verify(lineMessageService, never()).sendAdminApprovalCard(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
         verify(lineMessageService, never()).sendEmergencyCard(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
         verify(lineMessageService, never()).sendSuccessCard(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
@@ -111,7 +121,8 @@ class IcloudFlowServiceTests {
     // ══════════════════════════════════════════════════════════
 
     @Test
-    void happyPathEndsRightAfterAskingForPhotosWithNoDoneStepAndNoCard() {
+    void happyPathSendsOnePhotoCheckCardWhenTheFirstPhotosArrive() {
+        expectPhotoCheckCard = true;
         UserState user = newUser("STEP_1_INFO");
         service.processMessage(user, "สนใจจำนำ iCloud");
 
@@ -131,23 +142,51 @@ class IcloudFlowServiceTests {
         assertThat(reply).isEqualTo(IcloudFlowService.INSTALLMENT_QUESTION);
         assertThat(user.getCurrentState()).isEqualTo("STEP_8_DEVICE_PHOTOS");
 
-        // ไม่ติดอะไร → ขอแคปตั้งค่า + รูปรอบเครื่อง (push ข้อความก่อน ตามด้วยรูปกระจก แล้วรูปรอบเครื่อง) แล้วจบเลย
+        // ไม่ติดอะไร → ขอแคปตั้งค่า + รูปรอบเครื่อง (push ข้อความก่อน ตามด้วยรูปกระจก แล้วรูปรอบเครื่อง)
         screeningReturns(ScreeningType.INSTALLMENT, ScreeningAnswer.NO);
         reply = service.processMessage(user, "ไม่ติดครับ");
         assertThat(reply).isNull(); // ข้อความไปกับ push แล้ว ไม่ตอบซ้ำ
         verify(lineMessageService).trySendTextWithImages(USER_ID, IcloudFlowService.PHOTO_REQUEST, List.of(
                 IcloudFlowService.MIRROR_PHOTO_GUIDE_IMAGE_URL,
                 IcloudFlowService.DEVICE_PHOTO_EXAMPLE_IMAGE_URL));
-        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-        assertThat(user.getFollowUpReminderStartedAt()).isNull();
+        assertThat(user.getCurrentState()).isEqualTo("STEP_9_ICLOUD_PHOTOS");
 
-        // ลูกค้าส่งรูป / พิมพ์ครบแล้ว → บอทเงียบ ให้แอดมินดูเอง (ไม่มีขั้น "ครบแล้ว")
-        assertThat(service.processMessage(user, "[รูปภาพ]")).isNull();
+        // พิมพ์ข้อความระหว่างรอรูป → บอทไม่ตอบ ไม่นับผิด ยังไม่ส่งการ์ด (ไม่มีขั้น "ครบแล้ว")
         assertThat(service.processMessage(user, "ครบแล้วครับ")).isNull();
-        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
+        assertThat(user.getCurrentState()).isEqualTo("STEP_9_ICLOUD_PHOTOS");
+        assertThat(user.getRetryCount()).isZero();
+        verify(lineMessageService, never()).sendIcloudPhotoCheckCard(any(), any(), any(), any(), any(), any());
+
+        // รูปชุดแรกมาถึง → การ์ดตรวจรูป 🔒 จำนำ iCloud 1 ใบ พร้อมข้อมูลลูกค้าครบ
+        reply = service.processMessage(user, "[รูปภาพ]");
+        assertThat(reply).contains("ได้รับรูปเรียบร้อยครับ").contains("แอดมินตรวจสอบรูปรอบเครื่อง");
+        assertThat(user.getCurrentState()).isEqualTo("ADMIN_PHOTO_CHECK");
+        assertThat(user.getPreviousState()).isEqualTo("STEP_9_ICLOUD_PHOTOS");
+        verify(lineMessageService).sendIcloudPhotoCheckCard(
+                com.example.linechatbotddmobile.config.AdminGroup.MAIN_GROUP_ID,
+                "คุณทดสอบ", USER_ID, "iPhone 15 Pro Max 256GB", "ราชบุรี", "25 ปี");
+
+        // รูป/ข้อความที่ส่งตามมา → บอทเงียบ ไม่มีการ์ดซ้ำ
+        assertThat(service.processMessage(user, "[รูปภาพ]")).isNull();
+        assertThat(service.processMessage(user, "ส่งครบแล้วครับ")).isNull();
 
         verify(lineMessageService).trySendTextWithImages(anyString(), anyString(), anyList());
+        verify(lineMessageService).sendIcloudPhotoCheckCard(any(), any(), any(), any(), any(), any());
         verifyNoMoreInteractions(lineMessageService);
+    }
+
+    @Test
+    void photoCheckCardShowsPlaceholdersWhenSomeDetailsAreMissing() {
+        expectPhotoCheckCard = true;
+        UserState user = newUser("STEP_9_ICLOUD_PHOTOS");
+        user.setDeviceModel("18 Duo");
+
+        service.processMessage(user, "[รูปภาพ]");
+
+        // ชื่อรุ่น Duo แสดงชื่อจริง / ไม่มีความจุ-จังหวัด-อายุ → ส่ง null ให้การ์ดใส่ "-" เอง
+        verify(lineMessageService).sendIcloudPhotoCheckCard(
+                com.example.linechatbotddmobile.config.AdminGroup.MAIN_GROUP_ID,
+                "คุณทดสอบ", USER_ID, "iPhone Duo", null, null);
     }
 
     @Test
@@ -159,7 +198,7 @@ class IcloudFlowServiceTests {
         String reply = service.processMessage(user, "ไม่ติดครับ");
 
         assertThat(reply).isEqualTo(IcloudFlowService.PHOTO_REQUEST);
-        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
+        assertThat(user.getCurrentState()).isEqualTo("STEP_9_ICLOUD_PHOTOS"); // ยังรอรูปตามปกติ
     }
 
     // ══════════════════════════════════════════════════════════
@@ -397,13 +436,26 @@ class IcloudFlowServiceTests {
     }
 
     @Test
-    void legacyPhotoStepGoesQuietForTheAdminAndClearsTheReminder() {
+    void legacyPhotoStepWaitsForPhotosAndSendsTheCardWithoutAReminder() {
+        expectPhotoCheckCard = true;
         UserState user = newUser("STEP_9_SETTINGS_PHOTO");
         user.setFollowUpReminderStartedAt(LocalDateTime.now());
 
         assertThat(service.processMessage(user, "ครบแล้ว")).isNull();
-        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-        assertThat(user.getFollowUpReminderStartedAt()).isNull();
+        assertThat(user.getFollowUpReminderStartedAt()).isNull(); // ไม่มีข้อความเตือนลูกค้าเงียบอีก
+
+        service.processMessage(user, "[รูปภาพ]");
+        assertThat(user.getCurrentState()).isEqualTo("ADMIN_PHOTO_CHECK");
+        verify(lineMessageService).sendIcloudPhotoCheckCard(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void botStaysSilentWhileWaitingForTheAdminToPressTheCard() {
+        UserState user = newUser("ADMIN_PHOTO_CHECK");
+
+        assertThat(service.processMessage(user, "[รูปภาพ]")).isNull();
+        assertThat(service.processMessage(user, "ผ่านไหมครับ")).isNull();
+        assertThat(user.getCurrentState()).isEqualTo("ADMIN_PHOTO_CHECK");
     }
 
     // ══════════════════════════════════════════════════════════

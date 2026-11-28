@@ -39,6 +39,12 @@ public class LineMessageService {
     @Value("classpath:flex/emergency_card.json")
     private Resource emergencyCardTemplate;
 
+    // 🔒 การ์ดตรวจรูปรอบเครื่องของ "จำนำ iCloud" — แยกไฟล์/สีจากการ์ดผ่อนบอลลูน ให้แอดมินแยกออกทันทีที่เห็น
+    @Value("classpath:flex/icloud_photo_check_card.json")
+    private Resource icloudPhotoCheckCardTemplate;
+
+    private String icloudPhotoCheckCardJsonCache;
+
     @Value("classpath:flex/success_card.json")
     private Resource successCardTemplate;
 
@@ -60,6 +66,7 @@ public class LineMessageService {
             emergencyCardJsonCache = readResource(emergencyCardTemplate);
             successCardJsonCache = readResource(successCardTemplate);
             welcomeCardJsonCache = readResource(welcomeCardTemplate);
+            icloudPhotoCheckCardJsonCache = readResource(icloudPhotoCheckCardTemplate);
 
             log.info("✅ โหลด Flex Message Templates เข้าหน่วยความจำสำเร็จ");
         } catch (Exception e) {
@@ -89,6 +96,33 @@ public class LineMessageService {
             log.error("❌ Error sendAdminApprovalCard: ", e);
             sendTextMessage(toGroupId, "📝 รออนุมัติ\nลูกค้า: " + customerDetails + "\n" + extraInfo);
         }
+    }
+
+    /**
+     * 🔒📸 การ์ดให้แอดมินตรวจรูปรอบเครื่องของลูกค้า "จำนำ iCloud" (ปุ่ม ✅ รูปผ่าน / ❌ ไม่ผ่าน)
+     * ปุ่มส่ง postback service=icloud เสมอ — LineWebhookController ใช้แยกว่าเป็นเคสจำนำ iCloud
+     */
+    public void sendIcloudPhotoCheckCard(String toGroupId, String customerName, String userId,
+                                         String device, String province, String age) {
+        try {
+            String finalJson = fillIcloudPhotoCheckCard(customerName, userId, device, province, age);
+            executePushMessage(toGroupId, "🔒 จำนำ iCloud: รอตรวจรูปรอบเครื่อง (ลูกค้า: " + customerName + ")", finalJson);
+        } catch (Exception e) {
+            log.error("❌ Error sendIcloudPhotoCheckCard: ", e);
+            sendTextMessage(toGroupId, "🔒 จำนำ iCloud: รอตรวจรูปรอบเครื่อง\nลูกค้า: " + customerName
+                    + "\nรุ่น: " + device + "\nจังหวัด: " + province + "\nอายุ: " + age
+                    + "\n(การ์ดส่งไม่สำเร็จ รบกวนแอดมินเปิดแชทลูกค้าตรวจรูปเองครับ)");
+        }
+    }
+
+    /** เติมข้อมูลลงการ์ดจำนำ iCloud — แยกออกมาให้เทสต์ตรวจ JSON ได้โดยไม่ต้องยิง LINE */
+    String fillIcloudPhotoCheckCard(String customerName, String userId, String device, String province, String age) {
+        return icloudPhotoCheckCardJsonCache
+                .replace("{{CUSTOMER_NAME}}", escapeJson(customerName))
+                .replace("{{USER_ID}}", escapeJson(userId))
+                .replace("{{DEVICE}}", escapeJson(device))
+                .replace("{{PROVINCE}}", escapeJson(province))
+                .replace("{{AGE}}", escapeJson(age));
     }
 
     /**
@@ -257,9 +291,11 @@ public class LineMessageService {
      * 🛡️ ระบบความปลอดภัย (JSON Anti-Injection)
      */
     private String escapeJson(String input) {
-        if (input == null) return "-";
-        return input.replace("\"", "\\\"")
+        if (input == null || input.isBlank()) return "-";
+        return input.replace("\\", "\\\\") // ต้องทำก่อน " ไม่งั้น backslash ที่เติมให้ " จะโดนซ้ำ
+                .replace("\"", "\\\"")
                 .replace("\n", " ")
-                .replace("\r", "");
+                .replace("\r", "")
+                .replace("\t", " ");
     }
 }

@@ -1,0 +1,125 @@
+{
+  "type": "bubble",
+  "size": "mega",
+  "header": {
+    "type": "box",
+    "layout": "vertical",
+    "spacing": "xs",
+    "contents": [
+      {
+        "type": "text",
+        "text": "🔒 จำนำ iCloud",
+        "weight": "bold",
+        "color": "#FFFFFF",
+        "size": "xl",
+        "wrap": true
+      },
+      {
+        "type": "text",
+        "text": "📸 คิวใหม่: รอตรวจรูปรอบเครื่อง",
+        "weight": "bold",
+        "color": "#DBEAFE",
+        "size": "sm",
+        "wrap": true
+      }
+    ],
+    "backgroundColor": "#1E3A8A",
+    "paddingAll": "16px"
+  },
+  "body": {
+    "type": "box",
+    "layout": "vertical",
+    "spacing": "md",
+    "contents": [
+      {
+        "type": "box",
+        "layout": "baseline",
+        "spacing": "sm",
+        "contents": [
+          { "type": "text", "text": "ลูกค้า", "color": "#6B7280", "size": "sm", "flex": 2 },
+          { "type": "text", "text": "{{CUSTOMER_NAME}}", "color": "#111827", "size": "sm", "flex": 5, "weight": "bold", "wrap": true }
+        ]
+      },
+      {
+        "type": "box",
+        "layout": "baseline",
+        "spacing": "sm",
+        "contents": [
+          { "type": "text", "text": "รุ่น", "color": "#6B7280", "size": "sm", "flex": 2 },
+          { "type": "text", "text": "{{DEVICE}}", "color": "#111827", "size": "sm", "flex": 5, "wrap": true }
+        ]
+      },
+      {
+        "type": "box",
+        "layout": "baseline",
+        "spacing": "sm",
+        "contents": [
+          { "type": "text", "text": "จังหวัด", "color": "#6B7280", "size": "sm", "flex": 2 },
+          { "type": "text", "text": "{{PROVINCE}}", "color": "#111827", "size": "sm", "flex": 5, "wrap": true }
+        ]
+      },
+      {
+        "type": "box",
+        "layout": "baseline",
+        "spacing": "sm",
+        "contents": [
+          { "type": "text", "text": "อายุ", "color": "#6B7280", "size": "sm", "flex": 2 },
+          { "type": "text", "text": "{{AGE}}", "color": "#111827", "size": "sm", "flex": 5, "wrap": true }
+        ]
+      },
+      {
+        "type": "box",
+        "layout": "vertical",
+        "margin": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "คัดกรองผ่านแล้ว: ไม่เคยซ่อม/ไม่ชำรุด · ไม่ติดผ่อน/จำนำ/รีไฟแนนซ์\nเปิดแชทลูกค้าเพื่อดูรูปรอบเครื่อง + แคปหน้าตั้งค่า แล้วกดปุ่มด้านล่าง",
+            "color": "#1E3A8A",
+            "size": "xs",
+            "wrap": true
+          }
+        ],
+        "backgroundColor": "#EFF6FF",
+        "paddingAll": "12px",
+        "cornerRadius": "8px"
+      }
+    ],
+    "paddingAll": "16px",
+    "backgroundColor": "#FFFFFF"
+  },
+  "footer": {
+    "type": "box",
+    "layout": "horizontal",
+    "spacing": "sm",
+    "contents": [
+      {
+        "type": "button",
+        "style": "primary",
+        "height": "md",
+        "color": "#047857",
+        "action": {
+          "type": "postback",
+          "label": "✅ รูปผ่าน",
+          "data": "action=approve&service=icloud&userId={{USER_ID}}",
+          "displayText": "แอดมินกด: รูปผ่าน 🔒 จำนำ iCloud (ลูกค้า: {{CUSTOMER_NAME}})"
+        }
+      },
+      {
+        "type": "button",
+        "style": "secondary",
+        "height": "md",
+        "color": "#F1F5F9",
+        "action": {
+          "type": "postback",
+          "label": "❌ ไม่ผ่าน",
+          "data": "action=reject&service=icloud&userId={{USER_ID}}",
+          "displayText": "แอดมินกด: รูปไม่ผ่าน 🔒 จำนำ iCloud (ลูกค้า: {{CUSTOMER_NAME}})"
+        }
+      }
+    ],
+    "paddingAll": "16px",
+    "paddingTop": "4px",
+    "backgroundColor": "#FFFFFF"
+  }
+}

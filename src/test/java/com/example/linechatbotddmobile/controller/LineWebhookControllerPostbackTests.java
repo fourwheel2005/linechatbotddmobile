@@ -15,6 +15,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -24,14 +27,16 @@ class LineWebhookControllerPostbackTests {
 
     private UserStateRepository repository;
     private UserStateService userStateService;
+    private ChatFlowManager chatFlowManager;
     private LineWebhookController controller;
 
     @BeforeEach
     void setUp() {
         repository = Mockito.mock(UserStateRepository.class);
         userStateService = Mockito.mock(UserStateService.class);
+        chatFlowManager = Mockito.mock(ChatFlowManager.class);
         controller = new LineWebhookController(
-                Mockito.mock(ChatFlowManager.class),
+                chatFlowManager,
                 Mockito.mock(MessagingApiClient.class),
                 repository,
                 Mockito.mock(LineMessageService.class),
@@ -84,6 +89,113 @@ class LineWebhookControllerPostbackTests {
 
         assertThat(state.getCurrentState()).isEqualTo("STEP_1_INFO");
         assertThat(state.getServiceName()).isEqualTo("ผ่อนบอลลูน");
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // 🔒 จำนำ iCloud — ปุ่มบนการ์ดตรวจรูปรอบเครื่อง
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void icloudPhotoApprovalTellsTheCustomerAndHandsTheChatToTheAdmin() {
+        UserState state = state("ADMIN_PHOTO_CHECK", "STEP_9_ICLOUD_PHOTOS", "จำนำ iCloud");
+        when(userStateService.loadOrCreate(USER_ID)).thenReturn(state);
+
+        LineWebhookController.PostbackResult result =
+                controller.processPostbackAction("approve", "icloud", USER_ID, "ลูกค้าทดสอบ");
+
+        assertThat(state.getCurrentState()).isEqualTo("ADMIN_MODE");
+        assertThat(state.getPreviousState()).isNull();
+        assertThat(state.getServiceName()).isEqualTo("จำนำ iCloud");
+        assertThat(result.adminReplyMessage()).contains("รูปรอบเครื่องผ่าน").contains("🔒 จำนำ iCloud").contains("ลูกค้าทดสอบ");
+        assertThat(result.messageToCustomer()).contains("ตรวจสอบรูปรอบเครื่องผ่าน").contains("รายละเอียดการจำนำ");
+        // ต้องไม่วิ่งเข้าขั้นของผ่อนบอลลูน (ขอรูปตั้งค่า / เสนอราคา)
+        verify(chatFlowManager, never()).handleTextMessage(anyString(), anyString());
+        verify(repository).save(state);
+    }
+
+    @Test
+    void icloudPhotoRejectionSendsThePhotoRejectionMessage() {
+        UserState state = state("ADMIN_PHOTO_CHECK", "STEP_9_ICLOUD_PHOTOS", "จำนำ iCloud");
+        when(userStateService.loadOrCreate(USER_ID)).thenReturn(state);
+
+        LineWebhookController.PostbackResult result =
+                controller.processPostbackAction("reject", "icloud", USER_ID, "ลูกค้าทดสอบ");
+
+        assertThat(state.getCurrentState()).isEqualTo("REJECTED");
+        assertThat(result.adminReplyMessage()).contains("ไม่ผ่าน").contains("🔒 จำนำ iCloud");
+        assertThat(result.messageToCustomer()).contains("สภาพเครื่องยังไม่ตรงตามเงื่อนไข");
+        verify(chatFlowManager, never()).handleTextMessage(anyString(), anyString());
+    }
+
+    @Test
+    void pressingAnIcloudCardAgainDoesNothing() {
+        // กดซ้ำหลังอนุมัติไปแล้ว (state = ADMIN_MODE) → ห้ามไหลไปขั้นเสนอราคาของบอลลูน
+        UserState state = state("ADMIN_MODE", null, "จำนำ iCloud");
+        when(userStateService.loadOrCreate(USER_ID)).thenReturn(state);
+
+        LineWebhookController.PostbackResult approve =
+                controller.processPostbackAction("approve", "icloud", USER_ID, "ลูกค้าทดสอบ");
+        LineWebhookController.PostbackResult reject =
+                controller.processPostbackAction("reject", "icloud", USER_ID, "ลูกค้าทดสอบ");
+
+        assertThat(state.getCurrentState()).isEqualTo("ADMIN_MODE");
+        assertThat(approve.adminReplyMessage()).contains("ไม่ได้รอตรวจรูปแล้ว");
+        assertThat(approve.messageToCustomer()).isNull();
+        assertThat(reject.messageToCustomer()).isNull();
+        verify(repository, never()).save(any(UserState.class));
+        verify(chatFlowManager, never()).handleTextMessage(anyString(), anyString());
+    }
+
+    @Test
+    void icloudCardDoesNothingAfterTheCustomerRestartedFromScratch() {
+        // ลูกค้าพิมพ์ "เริ่มใหม่" → state ถูกลบ แล้วสร้างใหม่ว่างๆ
+        UserState state = state(null, null, null);
+        when(userStateService.loadOrCreate(USER_ID)).thenReturn(state);
+
+        LineWebhookController.PostbackResult result =
+                controller.processPostbackAction("approve", "icloud", USER_ID, "ลูกค้าทดสอบ");
+
+        assertThat(result.messageToCustomer()).isNull();
+        assertThat(state.getCurrentState()).isNull();
+    }
+
+    @Test
+    void balloonCardOnACustomerNowInIcloudIsRefused() {
+        UserState state = state("ADMIN_PHOTO_CHECK", "STEP_9_ICLOUD_PHOTOS", "จำนำ iCloud");
+        when(userStateService.loadOrCreate(USER_ID)).thenReturn(state);
+
+        LineWebhookController.PostbackResult result =
+                controller.processPostbackAction("approve", "balloon", USER_ID, "ลูกค้าทดสอบ");
+
+        assertThat(state.getCurrentState()).isEqualTo("ADMIN_PHOTO_CHECK");
+        assertThat(result.adminReplyMessage()).contains("🎈 ผ่อนบอลลูน").contains("🔒 จำนำ iCloud");
+        assertThat(result.messageToCustomer()).isNull();
+        verify(chatFlowManager, never()).handleTextMessage(anyString(), anyString());
+    }
+
+    @Test
+    void icloudCardOnACustomerNowInBalloonIsRefused() {
+        UserState state = state("ADMIN_PHOTO_CHECK", "STEP_9_SETTINGS_PHOTO", "ผ่อนบอลลูน");
+        when(userStateService.loadOrCreate(USER_ID)).thenReturn(state);
+
+        LineWebhookController.PostbackResult result =
+                controller.processPostbackAction("reject", "icloud", USER_ID, "ลูกค้าทดสอบ");
+
+        assertThat(state.getCurrentState()).isEqualTo("ADMIN_PHOTO_CHECK");
+        assertThat(result.messageToCustomer()).isNull();
+    }
+
+    @Test
+    void balloonPhotoApprovalStillContinuesTheBalloonFlow() {
+        UserState state = state("ADMIN_PHOTO_CHECK", null, "ผ่อนบอลลูน");
+        when(userStateService.loadOrCreate(USER_ID)).thenReturn(state);
+        when(chatFlowManager.handleTextMessage(USER_ID, "continue")).thenReturn("ขอรูปตั้งค่า");
+
+        LineWebhookController.PostbackResult result =
+                controller.processPostbackAction("approve", "balloon", USER_ID, "ลูกค้าทดสอบ");
+
+        assertThat(state.getCurrentState()).isEqualTo("STEP_9_APPROVED_PHOTO");
+        assertThat(result.messageToCustomer()).isEqualTo("ขอรูปตั้งค่า");
     }
 
     private static UserState state(String currentState, String previousState, String serviceName) {
