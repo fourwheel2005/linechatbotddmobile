@@ -8,6 +8,7 @@ import com.example.linechatbotddmobile.service.ai.AiScreeningService;
 import com.example.linechatbotddmobile.service.ai.AiScreeningService.ScreeningAnswer;
 import com.example.linechatbotddmobile.service.ai.AiScreeningService.ScreeningType;
 import com.example.linechatbotddmobile.service.line.LineMessageService;
+import com.example.linechatbotddmobile.util.ChatReply;
 import com.example.linechatbotddmobile.util.IphoneModelPolicy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,10 +17,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -27,12 +30,13 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * เทสต์ flow คัดกรอง "จำนำ iCloud"
+ * เทสต์ flow คัดกรอง "จำนำ iCloud" ตามสคริปต์แชทของแอดมิน
  *
  * Requirement จากทางร้าน:
- *   1) คัดกรองเหมือนผ่อนบอลลูน: รุ่น → ความจุ → จังหวัด → อายุ → ประวัติซ่อม → Face ID → ติดผ่อน/iCloud → รูปรอบเครื่อง
- *   2) คัดกรอง "ถึงแค่รูปรอบเครื่อง" แล้วจบ (ไม่มีขั้นแคปหน้าตั้งค่า / ชื่อ / ราคา)
- *   3) "ไม่ส่งการ์ดแจ้งเตือนให้แอดมิน" เลย — แอดมินเข้ามาดูแชทและจัดการเอง
+ *   1) ใช้ข้อความตามภาพแชทแอดมิน: ทักทาย → (รุ่น กี่กิ๊ก / จังหวัด / อายุ) → (เคยซ่อม / ชำรุด)
+ *      → (ติดผ่อน / ติดจำนำไอคราว / ติดรีไฟแนนซ์) → ขอแคปการตั้งค่าหน้าหลัก + รูปรอบเครื่อง พร้อมรูปคู่มือ 2 รูป
+ *   2) ขอรูปแล้วจบเลย ไม่ต้องให้ลูกค้าพิมพ์ "ครบแล้ว"
+ *   3) ไม่ส่งการ์ดแจ้งเตือนให้แอดมินเลย — แอดมินเข้ามาดูแชทเอง
  *
  * ทุกเทสต์ตรวจท้ายสุด (tearDown) ว่าไม่มีการ์ดใดๆ ถูกส่งออกไป
  */
@@ -52,8 +56,8 @@ class IcloudFlowServiceTests {
         lineMessageService = Mockito.mock(LineMessageService.class);
         aiDataExtractorService = Mockito.mock(AiDataExtractorService.class);
         aiScreeningService = Mockito.mock(AiScreeningService.class);
-        when(aiDataExtractorService.extractInfo(anyString(), any()))
-                .thenReturn(new ExtractedData("unknown", 0, "unknown", "unknown"));
+        extractorReturns(nothing());
+        when(lineMessageService.trySendTextWithImages(anyString(), anyString(), anyList())).thenReturn(true);
 
         service = new IcloudFlowService(userStateRepository, lineMessageService, aiDataExtractorService, aiScreeningService);
     }
@@ -65,227 +69,203 @@ class IcloudFlowServiceTests {
         verify(lineMessageService, never()).sendSuccessCard(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
-    // ══════════════════════════════════════════════════════════
-    // ตัวตนของ flow
-    // ══════════════════════════════════════════════════════════
-
     @Test
     void supportsOnlyIcloudService() {
         assertThat(service.supports("จำนำ iCloud")).isTrue();
         assertThat(service.supports("ผ่อนบอลลูน")).isFalse();
         assertThat(service.supports("")).isFalse();
         assertThat(service.supports(null)).isFalse();
-        // ห้ามเปลี่ยน — ChatFlowManager / ปุ่มการ์ด / toServiceCode อ้างชื่อนี้
         assertThat(service.getServiceName()).isEqualTo("จำนำ iCloud");
     }
 
     // ══════════════════════════════════════════════════════════
-    // ทางหลัก: คัดกรองครบจนถึงรูปรอบเครื่อง แล้วจบโดยไม่ส่งการ์ด
+    // ข้อความตรงตามภาพแชทแอดมินทุกตัวอักษร
     // ══════════════════════════════════════════════════════════
 
     @Test
-    void happyPathScreensUpToDevicePhotosAndStopsWithoutAnyAdminCard() {
+    void scriptTextMatchesTheAdminChatExactly() {
+        assertThat(IcloudFlowService.GREETING)
+                .isEqualTo("สวัสดีครับผม🙏🏻😊 แอดมินขออนุญาตถามรายละเอียดต่างๆ เพื่อคัดกรองและพาทำขั้นตอนนะครับผม");
+        assertThat(IcloudFlowService.CONDITION_QUESTION)
+                .isEqualTo("😊เครื่องเคยซ่อมมั้ยครับ\n😊เครื่องมีการชำรุดมั้ยครับ");
+        assertThat(IcloudFlowService.INSTALLMENT_QUESTION)
+                .isEqualTo("👉🏻เครื่องลูกค้าติดผ่อนร้านไหมครับ\n👉🏻ติดจำนำไอคราว ติดรีไฟแนนซ์ไหมครับ🙏🏻💕");
+        assertThat(IcloudFlowService.PHOTO_REQUEST)
+                .isEqualTo("รบกวนลูกค้าแคปการตั้งค่าหน้าหลัก และถ่ายรูปรอบเครื่องส่งแอดมินนะครับผม 📱☺️");
+    }
+
+    @Test
+    void greetingIsTwoBubblesLikeTheAdminChat() {
         UserState user = newUser("STEP_1_INFO");
 
-        // 1) ทักทาย → ถามรุ่น
         String reply = service.processMessage(user, "สนใจจำนำ iCloud");
-        assertThat(reply).contains("จำนำ iCloud").contains("รุ่นไหน");
+
+        assertThat(ChatReply.split(reply)).containsExactly(
+                "สวัสดีครับผม🙏🏻😊 แอดมินขออนุญาตถามรายละเอียดต่างๆ เพื่อคัดกรองและพาทำขั้นตอนนะครับผม",
+                "👉🏻ลูกค้าใช้ไอโฟนรุ่นไหน กี่กิ๊กครับ\n\n👉🏻ลูกค้าอยู่จังหวัดอะไรครับ\n\n👉🏻 ลูกค้าอายุเท่าไหร่ครับ");
         assertThat(user.getCurrentState()).isEqualTo("STEP_2_CAPACITY");
+    }
 
-        // 2) รุ่น → ถามความจุ
-        extractorReturns(new ExtractedData("15 Pro Max", 0, "unknown", "unknown"));
-        reply = service.processMessage(user, "15 pro max");
-        assertThat(reply).contains("iPhone 15 Pro Max").contains("กี่ GB");
+    // ══════════════════════════════════════════════════════════
+    // ทางหลัก
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void happyPathEndsRightAfterAskingForPhotosWithNoDoneStepAndNoCard() {
+        UserState user = newUser("STEP_1_INFO");
+        service.processMessage(user, "สนใจจำนำ iCloud");
+
+        // ลูกค้าตอบรวดเดียวครบ 4 ข้อ → ถามเรื่องซ่อม/ชำรุดทันที
+        extractorReturns(new ExtractedData("15 Pro Max", 25, "256GB", "ราชบุรี"));
+        String reply = service.processMessage(user, "15 pro max 256 ราชบุรี 25");
+        assertThat(reply).isEqualTo(IcloudFlowService.CONDITION_QUESTION);
         assertThat(user.getDeviceModel()).isEqualTo("15 Pro Max");
-        assertThat(user.getCurrentState()).isEqualTo("STEP_3_PROVINCE");
-
-        // 3) ความจุ → ถามจังหวัด
-        extractorReturns(new ExtractedData("unknown", 0, "256GB", "unknown"));
-        reply = service.processMessage(user, "256");
-        assertThat(reply).contains("256GB").contains("จังหวัด");
         assertThat(user.getCapacity()).isEqualTo("256GB");
-        assertThat(user.getCurrentState()).isEqualTo("STEP_4_AGE");
-
-        // 4) จังหวัด → ถามอายุ
-        extractorReturns(new ExtractedData("unknown", 0, "unknown", "ราชบุรี"));
-        reply = service.processMessage(user, "ราชบุรี");
-        assertThat(reply).contains("ราชบุรี").contains("อายุ");
         assertThat(user.getProvince()).isEqualTo("ราชบุรี");
-        assertThat(user.getCurrentState()).isEqualTo("STEP_5_REPAIR");
-
-        // 5) อายุ → ถามประวัติซ่อม
-        extractorReturns(new ExtractedData("unknown", 25, "unknown", "unknown"));
-        reply = service.processMessage(user, "25");
-        assertThat(reply).contains("25 ปี").contains("แกะซ่อม");
+        assertThat(user.getAge()).isEqualTo(25);
         assertThat(user.getCurrentState()).isEqualTo("STEP_6_FACEID");
 
-        // 6) ไม่เคยซ่อม → ถาม Face ID
-        screeningReturns(ScreeningType.REPAIR, ScreeningAnswer.NO);
-        reply = service.processMessage(user, "ไม่เคยครับ");
-        assertThat(reply).contains("Face ID");
-        assertThat(user.getCurrentState()).isEqualTo("STEP_7_INSTALLMENT");
-
-        // 7) Face ID ปกติ → ถามติดผ่อน/ติด iCloud ร้านอื่น
-        screeningReturns(ScreeningType.FACE_ID, ScreeningAnswer.YES);
-        reply = service.processMessage(user, "ปกติครับ");
-        assertThat(reply).contains("ติดผ่อน").contains("iCloud");
+        // ไม่เคยซ่อม ไม่ชำรุด → ถามติดผ่อน/จำนำ/รีไฟแนนซ์
+        screeningReturns(ScreeningType.CONDITION, ScreeningAnswer.NO);
+        reply = service.processMessage(user, "ไม่เคยซ่อม ไม่ชำรุดครับ");
+        assertThat(reply).isEqualTo(IcloudFlowService.INSTALLMENT_QUESTION);
         assertThat(user.getCurrentState()).isEqualTo("STEP_8_DEVICE_PHOTOS");
 
-        // 8) ไม่ติด → ขอรูปรอบเครื่อง + ส่งรูปตัวอย่าง 2 รูป
+        // ไม่ติดอะไร → ขอแคปตั้งค่า + รูปรอบเครื่อง (push ข้อความก่อน ตามด้วยรูปกระจก แล้วรูปรอบเครื่อง) แล้วจบเลย
         screeningReturns(ScreeningType.INSTALLMENT, ScreeningAnswer.NO);
         reply = service.processMessage(user, "ไม่ติดครับ");
-        assertThat(reply).contains("ถ่ายรูปรอบเครื่อง 4-5 รูป");
-        assertThat(user.getCurrentState()).isEqualTo("STEP_9_SETTINGS_PHOTO");
-        assertThat(user.getFollowUpReminderStartedAt()).isNotNull(); // เปิดตัวเตือนลูกค้าเงียบระหว่างรอรูป
-        verify(lineMessageService).sendImages(USER_ID, List.of(
-                IcloudFlowService.DEVICE_PHOTO_EXAMPLE_IMAGE_URL,
-                IcloudFlowService.MIRROR_PHOTO_GUIDE_IMAGE_URL));
-
-        // 9) ลูกค้าทยอยส่งรูป → รับทราบ ยังรอต่อ
-        reply = service.processMessage(user, "[รูปภาพ]");
-        assertThat(reply).contains("ได้รับรูปแล้ว").contains("ครบแล้ว");
-        assertThat(user.getCurrentState()).isEqualTo("STEP_9_SETTINGS_PHOTO");
-
-        // 10) ส่งครบ → จบการคัดกรอง พักบอทให้แอดมินดูเอง
-        reply = service.processMessage(user, "ครบแล้วครับ");
-        assertThat(reply).contains("ได้รับรูปรอบเครื่องเรียบร้อย").contains("แอดมิน");
+        assertThat(reply).isNull(); // ข้อความไปกับ push แล้ว ไม่ตอบซ้ำ
+        verify(lineMessageService).trySendTextWithImages(USER_ID, IcloudFlowService.PHOTO_REQUEST, List.of(
+                IcloudFlowService.MIRROR_PHOTO_GUIDE_IMAGE_URL,
+                IcloudFlowService.DEVICE_PHOTO_EXAMPLE_IMAGE_URL));
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-        assertThat(user.getFollowUpReminderStartedAt()).isNull(); // จบแล้ว ไม่ต้องเตือนลูกค้าอีก
+        assertThat(user.getFollowUpReminderStartedAt()).isNull();
 
-        // ไม่มีขั้นต่อจากรูปรอบเครื่อง: บอทเงียบ ไม่ถามแคปตั้งค่า / ชื่อ / ราคา
+        // ลูกค้าส่งรูป / พิมพ์ครบแล้ว → บอทเงียบ ให้แอดมินดูเอง (ไม่มีขั้น "ครบแล้ว")
         assertThat(service.processMessage(user, "[รูปภาพ]")).isNull();
-        assertThat(service.processMessage(user, "ต้องทำอะไรต่อครับ")).isNull();
+        assertThat(service.processMessage(user, "ครบแล้วครับ")).isNull();
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
 
-        // การติดต่อลูกค้าทั้งหมดของ flow = รูปตัวอย่างชุดเดียว (ไม่มีการ์ดใดๆ)
-        verify(lineMessageService).sendImages(anyString(), any());
+        verify(lineMessageService).trySendTextWithImages(anyString(), anyString(), anyList());
         verifyNoMoreInteractions(lineMessageService);
     }
 
     @Test
-    void textOtherThanDoneWhileWaitingForPhotosIsRetriedThenHandedOverSilently() {
-        UserState user = newUser("STEP_9_SETTINGS_PHOTO");
-
-        String reply = service.processMessage(user, "เดี๋ยวนะครับ");
-        assertThat(reply).contains("รอรูปรอบเครื่อง");
-        assertThat(user.getCurrentState()).isEqualTo("STEP_9_SETTINGS_PHOTO");
-        assertThat(user.getRetryCount()).isEqualTo(1);
-
-        reply = service.processMessage(user, "ยังหาไม่เจอ");
-        assertThat(reply).contains("แอดมิน");
-        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-        assertThat(user.getPreviousState()).isEqualTo("STEP_9_SETTINGS_PHOTO");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"ครบแล้ว", "ส่งแล้วครับ", "เรียบร้อยค่ะ"})
-    void anyDoneWordFinishesThePhotoStep(String doneMessage) {
-        UserState user = newUser("STEP_9_SETTINGS_PHOTO");
-
-        service.processMessage(user, doneMessage);
-
-        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-    }
-
-    // ══════════════════════════════════════════════════════════
-    // ไม่ผ่านเกณฑ์ → พักบอท (ADMIN_MODE) + บอกลูกค้ารอแอดมิน โดยไม่ส่งการ์ด
-    // ══════════════════════════════════════════════════════════
-
-    @ParameterizedTest
-    @ValueSource(ints = {17, 56})
-    void ageOutsideEighteenToFiftyFiveHandsOverWithoutCard(int age) {
-        extractorReturns(new ExtractedData("unknown", age, "unknown", "unknown"));
-        UserState user = newUser("STEP_5_REPAIR");
-
-        String reply = service.processMessage(user, String.valueOf(age));
-
-        assertThat(reply).contains("18 - 55 ปี");
-        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-        assertThat(user.getPreviousState()).isEqualTo("STEP_5_REPAIR");
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {18, 55})
-    void ageOnTheBoundaryPasses(int age) {
-        extractorReturns(new ExtractedData("unknown", age, "unknown", "unknown"));
-        UserState user = newUser("STEP_5_REPAIR");
-
-        service.processMessage(user, String.valueOf(age));
-
-        assertThat(user.getCurrentState()).isEqualTo("STEP_6_FACEID");
-    }
-
-    @Test
-    void ageFallsBackToDigitsInTheMessageWhenAiReturnsZero() {
-        UserState user = newUser("STEP_5_REPAIR");
-
-        service.processMessage(user, "อายุ 30 ครับ");
-
-        assertThat(user.getCurrentState()).isEqualTo("STEP_6_FACEID");
-    }
-
-    @Test
-    void repairedDeviceHandsOverWithoutCard() {
-        screeningReturns(ScreeningType.REPAIR, ScreeningAnswer.YES);
-        UserState user = newUser("STEP_6_FACEID");
-
-        String reply = service.processMessage(user, "เคยเปลี่ยนบอร์ดครับ");
-
-        assertThat(reply).contains("ประวัติการซ่อม");
-        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-        assertThat(user.getPreviousState()).isEqualTo("STEP_6_FACEID");
-    }
-
-    @Test
-    void brokenFaceIdHandsOverWithoutCard() {
-        screeningReturns(ScreeningType.FACE_ID, ScreeningAnswer.NO);
-        UserState user = newUser("STEP_7_INSTALLMENT");
-
-        String reply = service.processMessage(user, "สแกนไม่ได้ครับ");
-
-        assertThat(reply).contains("สแกนหน้า");
-        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-    }
-
-    @Test
-    void deviceStillUnderInstallmentOrOtherIcloudHandsOverWithoutCard() {
-        screeningReturns(ScreeningType.INSTALLMENT, ScreeningAnswer.YES);
+    void photoRequestFallsBackToReplyWhenPushFails() {
+        when(lineMessageService.trySendTextWithImages(anyString(), anyString(), anyList())).thenReturn(false);
+        screeningReturns(ScreeningType.INSTALLMENT, ScreeningAnswer.NO);
         UserState user = newUser("STEP_8_DEVICE_PHOTOS");
 
-        String reply = service.processMessage(user, "ติดผ่อนอยู่ครับ");
+        String reply = service.processMessage(user, "ไม่ติดครับ");
 
-        assertThat(reply).contains("ติดผ่อน");
+        assertThat(reply).isEqualTo(IcloudFlowService.PHOTO_REQUEST);
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-        verify(lineMessageService, never()).sendImages(anyString(), any()); // ไม่ขอรูปต่อ
-    }
-
-    @Test
-    void unclearScreeningAnswerIsAskedAgainThenHandedOverOnSecondTry() {
-        screeningReturns(ScreeningType.REPAIR, ScreeningAnswer.UNCLEAR);
-        UserState user = newUser("STEP_6_FACEID");
-
-        String reply = service.processMessage(user, "ไม่แน่ใจ");
-        assertThat(reply).contains("ชัดเจน");
-        assertThat(user.getCurrentState()).isEqualTo("STEP_6_FACEID");
-        assertThat(user.getRetryCount()).isEqualTo(1);
-
-        service.processMessage(user, "จำไม่ได้");
-        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-        assertThat(user.getRetryCount()).isZero();
     }
 
     // ══════════════════════════════════════════════════════════
-    // ขั้นถามรุ่น
+    // ข้อมูลพื้นฐาน 4 ข้อ ตอบแยกหลายข้อความได้
     // ══════════════════════════════════════════════════════════
 
     @Test
-    void modelBelowIphone13IsRefusedAndStaysOnTheModelStep() {
+    void answersSpreadOverSeveralMessagesAreCollectedAndOnlyMissingOnesAreAsked() {
         UserState user = newUser("STEP_2_CAPACITY");
 
-        String reply = service.processMessage(user, "iPhone 12 Pro");
+        extractorReturns(new ExtractedData("14 Pro", 0, "unknown", "unknown"));
+        String reply = service.processMessage(user, "14 pro");
+        // ได้รุ่นแล้ว → ถามความจุอย่างเดียว ไม่ทวนชื่อรุ่น
+        assertThat(reply).isEqualTo("👉 ความจุ **กี่ GB** ครับผม? (เช่น 128, 256, 512)"
+                + "\n\n👉🏻ลูกค้าอยู่จังหวัดอะไรครับ"
+                + "\n\n👉🏻 ลูกค้าอายุเท่าไหร่ครับ");
+        assertThat(reply).doesNotContain("14 Pro").doesNotContain("รุ่น");
+        assertThat(user.getCurrentState()).isEqualTo("STEP_2_CAPACITY");
+
+        extractorReturns(new ExtractedData("unknown", 0, "128GB", "เชียงใหม่"));
+        reply = service.processMessage(user, "128 เชียงใหม่");
+        assertThat(reply).isEqualTo("👉🏻 ลูกค้าอายุเท่าไหร่ครับ");
+
+        extractorReturns(new ExtractedData("unknown", 30, "unknown", "unknown"));
+        reply = service.processMessage(user, "30");
+        assertThat(reply).isEqualTo(IcloudFlowService.CONDITION_QUESTION);
+        assertThat(user.getDeviceModel()).isEqualTo("14 Pro");
+        assertThat(user.getCapacity()).isEqualTo("128GB");
+        assertThat(user.getProvince()).isEqualTo("เชียงใหม่");
+        assertThat(user.getAge()).isEqualTo(30);
+    }
+
+    @Test
+    void onlyCapacityMissingAsksJustTheCapacityQuestion() {
+        UserState user = newUser("STEP_2_CAPACITY");
+
+        extractorReturns(new ExtractedData("14 Pro Max", 25, "unknown", "ราชบุรี"));
+        String reply = service.processMessage(user, "14 pro max ราชบุรี 25");
+
+        assertThat(reply).isEqualTo("👉 ความจุ **กี่ GB** ครับผม? (เช่น 128, 256, 512)");
+        assertThat(user.getDeviceModel()).isEqualTo("14 Pro Max");
+    }
+
+    @Test
+    void laterMessagesDoNotOverwriteWhatWasAlreadyCollected() {
+        UserState user = newUser("STEP_2_CAPACITY");
+        user.setDeviceModel("15");
+        user.setCapacity("256GB");
+
+        extractorReturns(new ExtractedData("16", 0, "512GB", "ราชบุรี"));
+        service.processMessage(user, "ราชบุรี");
+
+        assertThat(user.getDeviceModel()).isEqualTo("15");
+        assertThat(user.getCapacity()).isEqualTo("256GB");
+        assertThat(user.getProvince()).isEqualTo("ราชบุรี");
+    }
+
+    @Test
+    void restartingTheFlowClearsDataFromThePreviousConversation() {
+        UserState user = newUser("STEP_1_INFO");
+        user.setDeviceModel("13");
+        user.setCapacity("128GB");
+        user.setProvince("ชลบุรี");
+        user.setAge(40);
+
+        service.processMessage(user, "สนใจจำนำ iCloud");
+
+        assertThat(user.getDeviceModel()).isNull();
+        assertThat(user.getCapacity()).isNull();
+        assertThat(user.getProvince()).isNull();
+        assertThat(user.getAge()).isNull();
+    }
+
+    @Test
+    void nothingUsefulTwiceHandsOverWithoutCard() {
+        UserState user = newUser("STEP_2_CAPACITY");
+
+        String reply = service.processMessage(user, "อะไรนะครับ");
+        assertThat(reply).contains("รบกวนลูกค้าแจ้งข้อมูลตามนี้").contains("กี่กิ๊ก");
+        assertThat(user.getRetryCount()).isEqualTo(1);
+
+        service.processMessage(user, "[รูปภาพ]");
+        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
+        assertThat(user.getPreviousState()).isEqualTo("STEP_2_CAPACITY");
+    }
+
+    @Test
+    void partialProgressResetsTheRetryCounter() {
+        UserState user = newUser("STEP_2_CAPACITY");
+        user.setRetryCount(1);
+
+        extractorReturns(new ExtractedData("unknown", 0, "unknown", "ราชบุรี"));
+        service.processMessage(user, "ราชบุรีครับ");
+
+        assertThat(user.getRetryCount()).isZero();
+        assertThat(user.getCurrentState()).isEqualTo("STEP_2_CAPACITY");
+    }
+
+    @Test
+    void modelBelowIphone13IsRefused() {
+        UserState user = newUser("STEP_2_CAPACITY");
+
+        String reply = service.processMessage(user, "iPhone 12 128 ราชบุรี 25");
 
         assertThat(reply).isEqualTo(IphoneModelPolicy.UNSUPPORTED_BELOW_IPHONE_13_MESSAGE);
-        assertThat(user.getCurrentState()).isEqualTo("STEP_2_CAPACITY");
+        assertThat(user.getDeviceModel()).isNull();
     }
 
     @Test
@@ -295,30 +275,135 @@ class IcloudFlowServiceTests {
         service.processMessage(user, "14 พลัส");
 
         assertThat(user.getDeviceModel()).isEqualTo("14 Plus");
-        assertThat(user.getCurrentState()).isEqualTo("STEP_3_PROVINCE");
     }
 
     @Test
-    void iphoneDuoIsShownByItsRealName() {
-        extractorReturns(new ExtractedData("18 Duo", 0, "unknown", "unknown"));
+    void ageWithYearsIsNotMistakenForIphone18WhenAiFails() {
         UserState user = newUser("STEP_2_CAPACITY");
 
-        String reply = service.processMessage(user, "ไอโฟนดูโอ");
+        service.processMessage(user, "18 ปี");
 
-        assertThat(user.getDeviceModel()).isEqualTo("Duo");
-        assertThat(reply).contains("**iPhone Duo**");
+        assertThat(user.getDeviceModel()).isNull();
+        assertThat(user.getAge()).isEqualTo(18);
     }
 
-    @Test
-    void unreadableModelTwiceHandsOverWithoutCard() {
+    // ══════════════════════════════════════════════════════════
+    // อายุ
+    // ══════════════════════════════════════════════════════════
+
+    @ParameterizedTest
+    @ValueSource(ints = {17, 56})
+    void ageOutsideEighteenToFiftyFiveHandsOverWithoutCard(int age) {
+        extractorReturns(new ExtractedData("unknown", age, "unknown", "unknown"));
         UserState user = newUser("STEP_2_CAPACITY");
 
-        service.processMessage(user, "ไม่รู้สิ");
-        assertThat(user.getCurrentState()).isEqualTo("STEP_2_CAPACITY");
+        String reply = service.processMessage(user, "อายุ " + age);
 
-        service.processMessage(user, "xyz");
+        assertThat(reply).contains("18 - 55 ปี");
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-        assertThat(user.getPreviousState()).isEqualTo("STEP_2_CAPACITY");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {18, 55})
+    void ageOnTheBoundaryIsAccepted(int age) {
+        extractorReturns(new ExtractedData("unknown", age, "unknown", "unknown"));
+        UserState user = newUser("STEP_2_CAPACITY");
+
+        service.processMessage(user, "อายุ " + age);
+
+        assertThat(user.getAge()).isEqualTo(age);
+        assertThat(user.getCurrentState()).isEqualTo("STEP_2_CAPACITY");
+    }
+
+    @Test
+    void ageFallbackWhenAiFailsOnlyTrustsUnambiguousNumbers() {
+        assertThat(ageReadFrom("25")).isEqualTo(25);
+        assertThat(ageReadFrom("อายุ ๓๐ ครับ")).isEqualTo(30);   // เลขไทย
+        assertThat(ageReadFrom("32ปี")).isEqualTo(32);
+        assertThat(ageReadFrom("15")).isNull();                  // 11-18 อาจเป็นเลขรุ่น → ถามใหม่ ไม่เดา
+        assertThat(ageReadFrom("ใช้มา 2 ปี")).isNull();           // ไม่ใช่อายุ
+        assertThat(ageReadFrom("256")).isNull();                 // ความจุ ไม่ใช่อายุ
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // เคยซ่อม / ชำรุด
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void repairedOrDamagedDeviceHandsOverWithoutCard() {
+        screeningReturns(ScreeningType.CONDITION, ScreeningAnswer.YES);
+        UserState user = newUser("STEP_6_FACEID");
+
+        String reply = service.processMessage(user, "จอแตกนิดหน่อยครับ");
+
+        assertThat(reply).contains("สภาพเครื่อง");
+        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
+        assertThat(user.getPreviousState()).isEqualTo("STEP_6_FACEID");
+    }
+
+    @Test
+    void unclearConditionAnswerIsAskedAgainThenHandedOver() {
+        screeningReturns(ScreeningType.CONDITION, ScreeningAnswer.UNCLEAR);
+        UserState user = newUser("STEP_6_FACEID");
+
+        assertThat(service.processMessage(user, "ไม่แน่ใจ")).contains("ชัดๆ");
+        assertThat(user.getCurrentState()).isEqualTo("STEP_6_FACEID");
+
+        service.processMessage(user, "จำไม่ได้");
+        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ติดผ่อน / จำนำ / รีไฟแนนซ์
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void installmentPawnOrRefinanceHandsOverWithoutAskingForPhotos() {
+        screeningReturns(ScreeningType.INSTALLMENT, ScreeningAnswer.YES);
+        UserState user = newUser("STEP_8_DEVICE_PHOTOS");
+
+        String reply = service.processMessage(user, "ติดรีไฟแนนซ์อยู่ครับ");
+
+        assertThat(reply).contains("รีไฟแนนซ์");
+        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
+        verify(lineMessageService, never()).trySendTextWithImages(anyString(), anyString(), anyList());
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ลูกค้าที่ค้างอยู่กับ flow เวอร์ชันก่อน (ถามทีละข้อ) ตอน deploy
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void legacyStepWaitingForAgeContinuesWithTheNewScript() {
+        UserState user = newUser("STEP_5_REPAIR");
+        user.setDeviceModel("15");
+        user.setCapacity("128GB");
+        user.setProvince("ราชบุรี");
+
+        extractorReturns(new ExtractedData("unknown", 28, "unknown", "unknown"));
+        String reply = service.processMessage(user, "28");
+
+        assertThat(reply).isEqualTo(IcloudFlowService.CONDITION_QUESTION);
+    }
+
+    @Test
+    void legacyFaceIdStepSkipsToTheInstallmentQuestion() {
+        UserState user = newUser("STEP_7_INSTALLMENT");
+
+        String reply = service.processMessage(user, "ปกติครับ");
+
+        assertThat(reply).isEqualTo(IcloudFlowService.INSTALLMENT_QUESTION);
+        assertThat(user.getCurrentState()).isEqualTo("STEP_8_DEVICE_PHOTOS");
+    }
+
+    @Test
+    void legacyPhotoStepGoesQuietForTheAdminAndClearsTheReminder() {
+        UserState user = newUser("STEP_9_SETTINGS_PHOTO");
+        user.setFollowUpReminderStartedAt(LocalDateTime.now());
+
+        assertThat(service.processMessage(user, "ครบแล้ว")).isNull();
+        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
+        assertThat(user.getFollowUpReminderStartedAt()).isNull();
     }
 
     // ══════════════════════════════════════════════════════════
@@ -327,23 +412,22 @@ class IcloudFlowServiceTests {
 
     @Test
     void panicWordPausesTheBotWithoutCard() {
-        UserState user = newUser("STEP_4_AGE");
+        UserState user = newUser("STEP_6_FACEID");
 
         String reply = service.processMessage(user, "ขอคุยกับคนหน่อย");
 
         assertThat(reply).contains("แอดมิน");
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
-        assertThat(user.getPreviousState()).isEqualTo("STEP_4_AGE");
+        assertThat(user.getPreviousState()).isEqualTo("STEP_6_FACEID");
     }
 
     @Test
-    void balloonOnlyStateLeftOverRestartsIcloudScreening() {
-        // ข้อมูลเก่า: ลูกค้าเคยค้างสเต็ปท้ายของผ่อนบอลลูน แล้ว serviceName เปลี่ยนเป็นจำนำ iCloud
+    void unknownStateRestartsTheScreening() {
         UserState user = newUser("STEP_6_MONTH_SELECTION");
 
         String reply = service.processMessage(user, "12");
 
-        assertThat(reply).contains("จำนำ iCloud").contains("รุ่นไหน");
+        assertThat(ChatReply.split(reply)).first().isEqualTo(IcloudFlowService.GREETING);
         assertThat(user.getCurrentState()).isEqualTo("STEP_2_CAPACITY");
     }
 
@@ -351,8 +435,23 @@ class IcloudFlowServiceTests {
     void botStaysSilentWhileAdminIsHandling() {
         UserState user = newUser("ADMIN_MODE");
 
-        assertThat(service.processMessage(user, "สวัสดีครับ")).isNull();
+        assertThat(service.processMessage(user, "ขอคุยกับแอดมิน")).isNull();
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
+    }
+
+    // --- helpers ---
+
+    private Integer ageReadFrom(String message) {
+        extractorReturns(nothing());
+        UserState user = newUser("STEP_2_CAPACITY");
+        user.setDeviceModel("15");
+        user.setCapacity("128GB");
+        service.processMessage(user, message);
+        return user.getAge();
+    }
+
+    private static ExtractedData nothing() {
+        return new ExtractedData("unknown", 0, "unknown", "unknown");
     }
 
     private void extractorReturns(ExtractedData data) {

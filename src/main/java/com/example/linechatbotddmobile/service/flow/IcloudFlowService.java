@@ -7,30 +7,35 @@ import com.example.linechatbotddmobile.service.ai.AiDataExtractorService;
 import com.example.linechatbotddmobile.service.ai.AiScreeningService;
 import com.example.linechatbotddmobile.service.ai.AiScreeningService.ScreeningAnswer;
 import com.example.linechatbotddmobile.service.line.LineMessageService;
+import com.example.linechatbotddmobile.util.ChatReply;
 import com.example.linechatbotddmobile.util.IphoneModelPolicy;
 import com.example.linechatbotddmobile.util.IphoneModelResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * 🔒 flow คัดกรองลูกค้า "จำนำ iCloud"
+ * 🔒 flow คัดกรองลูกค้า "จำนำ iCloud" — ใช้ข้อความตามสคริปต์ที่แอดมินใช้คุยกับลูกค้าจริง
  *
- * ถามคำถามคัดกรองชุดเดียวกับผ่อนบอลลูน (รุ่น → ความจุ → จังหวัด → อายุ → ประวัติซ่อม → Face ID
- * → ติดผ่อน/ติด iCloud ร้านอื่น → รูปรอบเครื่อง) แล้ว "จบที่รูปรอบเครื่อง"
+ *   1) ทักทาย + ถาม รุ่น/ความจุ, จังหวัด, อายุ (ถามพร้อมกัน ลูกค้าตอบรวดเดียวหรือแยกหลายข้อความก็ได้)
+ *   2) ถาม เคยซ่อม / มีการชำรุด
+ *   3) ถาม ติดผ่อนร้าน / ติดจำนำไอคราว / ติดรีไฟแนนซ์
+ *   4) ขอแคปการตั้งค่าหน้าหลัก + รูปรอบเครื่อง (แนบรูปคู่มือ 2 รูป) → จบ flow ทันที
  *
- * ⚠️ ตามที่ร้านกำหนด: flow นี้ "ไม่ส่งการ์ดแจ้งเตือนเข้ากลุ่มแอดมินเลย" ทุกกรณี
- *    (คัดกรองผ่านครบ / ไม่ผ่านเกณฑ์ / ตอบไม่ชัดเกินกำหนด) — แอดมินเข้ามาดูแชทและจัดการต่อเอง
- *    ทุกทางออกของ flow จะพักบอทไว้ที่ ADMIN_MODE (บอทเงียบ) เพื่อไม่ให้บอทตอบทับตอนแอดมินคุย
+ * ⚠️ ตามที่ร้านกำหนด:
+ *    - flow นี้ "ไม่ส่งการ์ดแจ้งเตือนเข้ากลุ่มแอดมินเลย" ทุกกรณี — แอดมินเข้ามาดูแชทและจัดการต่อเอง
+ *    - ขอรูปแล้วจบเลย ไม่ต้องให้ลูกค้าพิมพ์ "ครบแล้ว" (ไม่มีอะไรต้องไปแจ้งแอดมินต่อ)
+ *    ทุกทางออกของ flow พักบอทไว้ที่ ADMIN_MODE (บอทเงียบ) — รูปที่ลูกค้าทยอยส่งมา บอทจะไม่ตอบทับแอดมิน
  *
- * ชื่อ state ใช้ชุดเดียวกับผ่อนบอลลูน (STEP_1_INFO … STEP_9_SETTINGS_PHOTO) โดยมี serviceName
- * เป็นตัวแยกว่าเป็น flow ไหน — ระบบส่วนกลางที่อิง state (ตัวเตือนลูกค้าเงียบ, ปุ่มคืนบอท,
- * การเช็คว่ากำลังคุยค้างกลาง flow) จึงทำงานกับ flow นี้ได้ทันทีโดยไม่ต้องแก้
+ * ชื่อ state ใช้ชื่อเดิมของ flow เวอร์ชันก่อน (เวอร์ชันถามทีละข้อ) เพื่อให้ลูกค้าที่คุยค้างอยู่ตอน deploy
+ * เดินต่อได้โดยไม่สะดุด และขึ้นต้นด้วย STEP_ ให้ระบบส่วนกลาง (เช็คคุยค้างกลาง flow / ปุ่มคืนบอท) ทำงานได้
  */
 @Slf4j
 @Service
@@ -46,14 +51,44 @@ public class IcloudFlowService implements ServiceFlowHandler {
     private static final LocalTime SHOP_OPEN_TIME = LocalTime.of(8, 30);
     private static final LocalTime SHOP_CLOSE_TIME = LocalTime.of(19, 0);
 
+    // ── state ของ flow ──────────────────────────────────────────────
+    static final String START_STATE = "STEP_1_INFO";
+    static final String BASIC_INFO_STATE = "STEP_2_CAPACITY";        // รอ รุ่น/ความจุ/จังหวัด/อายุ
+    static final String CONDITION_STATE = "STEP_6_FACEID";           // รอคำตอบ เคยซ่อม/ชำรุด
+    static final String INSTALLMENT_STATE = "STEP_8_DEVICE_PHOTOS";  // รอคำตอบ ติดผ่อน/จำนำ/รีไฟแนนซ์
     static final String ADMIN_MODE = "ADMIN_MODE";
-    static final String PHOTO_STATE = "STEP_9_SETTINGS_PHOTO";
 
-    // 📸 รูปตัวอย่างการถ่ายรอบเครื่อง + 🪞 คู่มือถ่ายหน้ากระจก — ชุดเดียวกับผ่อนบอลลูน (เสิร์ฟผ่าน jsDelivr)
-    static final String DEVICE_PHOTO_EXAMPLE_IMAGE_URL =
-            "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/checkiphone.jpg";
+    // state ของ flow เวอร์ชันก่อน (ถามทีละข้อ) — รับไว้เฉพาะลูกค้าที่ค้างอยู่ตอน deploy
+    private static final String LEGACY_PROVINCE_STATE = "STEP_3_PROVINCE";
+    private static final String LEGACY_AGE_STATE = "STEP_4_AGE";
+    private static final String LEGACY_REPAIR_STATE = "STEP_5_REPAIR";
+    private static final String LEGACY_FACE_ID_STATE = "STEP_7_INSTALLMENT";
+    private static final String LEGACY_PHOTO_STATE = "STEP_9_SETTINGS_PHOTO";
+
+    // ── ข้อความตามสคริปต์แอดมิน (ห้ามแก้ถ้อยคำโดยไม่ได้รับแจ้งจากร้าน) ─────────────
+    static final String GREETING =
+            "สวัสดีครับผม🙏🏻😊 แอดมินขออนุญาตถามรายละเอียดต่างๆ เพื่อคัดกรองและพาทำขั้นตอนนะครับผม";
+    static final String ASK_MODEL_AND_CAPACITY = "👉🏻ลูกค้าใช้ไอโฟนรุ่นไหน กี่กิ๊กครับ";
+    // ได้รุ่นแล้วแต่ยังขาดความจุ → ถามความจุอย่างเดียว ไม่ต้องทวนชื่อรุ่น (ร้านกำหนด)
+    static final String ASK_CAPACITY_ONLY = "👉 ความจุ **กี่ GB** ครับผม? (เช่น 128, 256, 512)";
+    static final String ASK_PROVINCE = "👉🏻ลูกค้าอยู่จังหวัดอะไรครับ";
+    static final String ASK_AGE = "👉🏻 ลูกค้าอายุเท่าไหร่ครับ";
+    static final String CONDITION_QUESTION = "😊เครื่องเคยซ่อมมั้ยครับ\n😊เครื่องมีการชำรุดมั้ยครับ";
+    static final String INSTALLMENT_QUESTION = "👉🏻เครื่องลูกค้าติดผ่อนร้านไหมครับ\n👉🏻ติดจำนำไอคราว ติดรีไฟแนนซ์ไหมครับ🙏🏻💕";
+    static final String PHOTO_REQUEST = "รบกวนลูกค้าแคปการตั้งค่าหน้าหลัก และถ่ายรูปรอบเครื่องส่งแอดมินนะครับผม 📱☺️";
+
+    // 🪞 คู่มือถ่ายหน้ากระจก + 📸 ตัวอย่างรูปรอบเครื่อง — เรียงตามภาพแชทของแอดมิน (กระจกก่อน)
     static final String MIRROR_PHOTO_GUIDE_IMAGE_URL =
             "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/mirror-photo-guide.jpg";
+    static final String DEVICE_PHOTO_EXAMPLE_IMAGE_URL =
+            "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/checkiphone.jpg";
+
+    // อายุที่ลูกค้าระบุชัดเจน: "อายุ 25", "25 ปี", "25ขวบ"
+    // "N ปี" รับเฉพาะเลข 2 หลัก — กัน "เครื่องใช้มา 2 ปี" ถูกอ่านเป็นอายุ 2 ขวบแล้วโดนตัดเกณฑ์
+    private static final Pattern EXPLICIT_AGE = Pattern.compile("อายุ\\s*(\\d{1,2})(?!\\d)|(?<!\\d)(\\d{2})\\s*(?:ปี|ขวบ)");
+    // "18 ปี" ขึ้นต้นข้อความ = อายุ ไม่ใช่ iPhone 18 (ใช้กันการเดารุ่นจากข้อความดิบตอน AI ล่ม)
+    private static final Pattern LEADING_AGE = Pattern.compile("^\\s*1[1-8]\\s*(?:ปี|ขวบ)");
+    private static final Pattern NUMBER = Pattern.compile("\\d+");
 
     private final UserStateRepository userStateRepository;
     private final LineMessageService lineMessageService;
@@ -72,244 +107,240 @@ public class IcloudFlowService implements ServiceFlowHandler {
 
     @Override
     public String processMessage(UserState userState, String userMessage) {
-        String state = userState.getCurrentState() != null ? userState.getCurrentState() : "STEP_1_INFO";
+        String state = userState.getCurrentState() != null ? userState.getCurrentState() : START_STATE;
         String msg = userMessage.trim();
-        String lastMessage = userState.getLastUserMessage();
+
+        if (ADMIN_MODE.equals(state) || "ADMIN_PHOTO_CHECK".equals(state) || "REJECTED".equals(state)) {
+            return null; // แอดมินดูแลอยู่ → บอทเงียบ
+        }
 
         // ปกติข้อความกลุ่มนี้ถูก panic mode ของ LineWebhookController ดักไปก่อนแล้ว
         // ตรงนี้เป็นตาข่ายสำรอง (เช่นข้อความที่มาจากพิกัด Location) — พักบอทเฉยๆ ไม่ส่งการ์ด
-        boolean isPanic = msg.matches(".*(แอดมิน|คุยกับคน|อ่านดีๆ|บอกไปแล้ว|บอท|ไม่รู้เรื่อง|อะไรเนี่ย).*");
-        if (isPanic && !ADMIN_MODE.equals(state)) {
-            String reply = handOverToAdmin(userState,
-                    "รับทราบครับ น้องทันใจขออภัยในความไม่สะดวกนะครับ 🙏 เดี๋ยวแอดมินเข้ามาดูแลเคสนี้ให้นะครับ");
-            return saveAndReturn(userState, msg, reply);
+        if (msg.matches(".*(แอดมิน|คุยกับคน|อ่านดีๆ|บอกไปแล้ว|บอท|ไม่รู้เรื่อง|อะไรเนี่ย).*")) {
+            return saveAndReturn(userState, msg, handOverToAdmin(userState,
+                    "รับทราบครับ ขออภัยในความไม่สะดวกนะครับ 🙏🏻 เดี๋ยวแอดมินเข้ามาดูแลต่อให้นะครับ"));
         }
 
-        String responseMessage;
-
-        switch (state) {
-
-            // ══════════════════════════════════════════════════════════
-            case "STEP_1_INFO": // เริ่มต้น → ถามรุ่น
-                // ══════════════════════════════════════════════════════════
-                responseMessage = greetAndAskModel(userState);
-                break;
-
-            // ══════════════════════════════════════════════════════════
-            case "STEP_2_CAPACITY": // รับรุ่น → ถามความจุ
-                // ══════════════════════════════════════════════════════════
-                if (IphoneModelPolicy.isUnsupportedBelowIphone13Message(msg)) {
-                    userState.setRetryCount(0);
-                    responseMessage = IphoneModelPolicy.UNSUPPORTED_BELOW_IPHONE_13_MESSAGE;
-                    break;
-                }
-
-                ExtractedData modelData = aiDataExtractorService.extractInfo(msg, lastMessage);
-                String extractedModel = IphoneModelResolver.resolve(modelData.deviceModel(), msg);
-
-                if (extractedModel == null || "unknown".equalsIgnoreCase(extractedModel)) {
-                    responseMessage = handleRetryLogic(userState,
-                            "น้องทันใจยังไม่ทราบรุ่นเลยครับ 😅 รบกวนแจ้ง 'รุ่นไอโฟน' เช่น 13 Pro Max หรือ 15 Pro อีกครั้งนะครับ 📱");
-                    break;
-                }
-
-                if (IphoneModelPolicy.isUnsupportedBelowIphone13Model(extractedModel)) {
-                    userState.setRetryCount(0);
-                    responseMessage = IphoneModelPolicy.UNSUPPORTED_BELOW_IPHONE_13_MESSAGE;
-                    break;
-                }
-
-                userState.setRetryCount(0);
-                userState.setDeviceModel(extractedModel);
-                userState.setCurrentState("STEP_3_PROVINCE");
-                responseMessage = "รับทราบครับ รุ่น **iPhone " + IphoneModelResolver.displayName(extractedModel) + "** นะครับ! 📱\n" +
-                        "👉 ความจุ **กี่ GB** ครับผม? (เช่น 128, 256, 512)";
-                break;
-
-            // ══════════════════════════════════════════════════════════
-            case "STEP_3_PROVINCE": // รับความจุ → ถามจังหวัด
-                // ══════════════════════════════════════════════════════════
-                String extractedCapacity = aiDataExtractorService.extractInfo(msg, lastMessage).capacity();
-
-                if (isUnknown(extractedCapacity)) {
-                    responseMessage = handleRetryLogic(userState,
-                            "รบกวนระบุความจุอีกครั้งนะครับ 🙏 เช่น 128GB, 256GB ครับ");
-                    break;
-                }
-
-                userState.setRetryCount(0);
-                userState.setCapacity(extractedCapacity);
-                userState.setCurrentState("STEP_4_AGE");
-                responseMessage = "ความจุ **" + extractedCapacity + "** นะครับ! ✨\n" +
-                        "👉 ลูกค้าอยู่ **จังหวัด** อะไรครับ?";
-                break;
-
-            // ══════════════════════════════════════════════════════════
-            case "STEP_4_AGE": // รับจังหวัด → ถามอายุ
-                // ══════════════════════════════════════════════════════════
-                String extractedProvince = aiDataExtractorService.extractInfo(msg, lastMessage).province();
-
-                if (isUnknown(extractedProvince)) {
-                    responseMessage = handleRetryLogic(userState,
-                            "รบกวนแจ้งจังหวัดที่ลูกค้าอยู่ให้น้องทันใจอีกครั้งนะครับ 📍 (เช่น ชลบุรี, กรุงเทพ)");
-                    break;
-                }
-
-                userState.setRetryCount(0);
-                userState.setProvince(extractedProvince);
-                userState.setCurrentState("STEP_5_REPAIR");
-                responseMessage = "จังหวัด " + extractedProvince + " รับทราบครับ 📍\n" +
-                        "👉 แล้วลูกค้า **อายุ** เท่าไหร่ครับ?";
-                break;
-
-            // ══════════════════════════════════════════════════════════
-            case "STEP_5_REPAIR": // รับอายุ → เช็คเกณฑ์ → ถามประวัติซ่อม
-                // ══════════════════════════════════════════════════════════
-                Integer extractedAge = extractAge(msg, lastMessage);
-
-                if (extractedAge == null || extractedAge == 0) {
-                    responseMessage = handleRetryLogic(userState,
-                            "รบกวนระบุตัวเลขอายุให้น้องทันใจหน่อยนะครับ (เช่น 25)");
-                    break;
-                }
-
-                if (extractedAge < MIN_AGE || extractedAge > MAX_AGE) {
-                    responseMessage = handOverToAdmin(userState,
-                            "ขอบคุณที่แจ้งนะครับ 🙏 เกณฑ์อายุที่กำหนดอยู่ที่ **18 - 55 ปี** เดี๋ยวแอดมินเข้ามาดูแลต่อให้นะครับ");
-                    break;
-                }
-
-                userState.setRetryCount(0);
-                userState.setCurrentState("STEP_6_FACEID");
-                responseMessage = "อายุ " + extractedAge + " ปี รับทราบครับ 👍\n\n" +
-                        "ถัดไปน้องทันใจขอเช็คประวัติเครื่องหน่อยครับ 🔍\n" +
-                        "👉 เครื่องเคยแกะซ่อม หรือเปลี่ยนชิ้นส่วนใดๆ มาไหมครับ?";
-                break;
-
-            // ══════════════════════════════════════════════════════════
-            case "STEP_6_FACEID": // ตรวจประวัติซ่อม → ถาม Face ID
-                // ══════════════════════════════════════════════════════════
-                ScreeningAnswer repairAns = aiScreeningService.interpret(AiScreeningService.ScreeningType.REPAIR, msg);
-                if (repairAns == ScreeningAnswer.YES) {
-                    responseMessage = handOverToAdmin(userState,
-                            "ขอบคุณสำหรับข้อมูลนะครับ 🙏 เรื่องประวัติการซ่อม เดี๋ยวแอดมินเข้ามาตรวจสอบให้นะครับ");
-                    break;
-                }
-                if (repairAns == ScreeningAnswer.UNCLEAR) {
-                    responseMessage = handleRetryLogic(userState,
-                            "รบกวนตอบให้น้องทันใจชัดเจนอีกนิดครับ เช่น 'ไม่เคยแกะเลยครับ' หรือ 'เคยเปลี่ยนแบตครับ'");
-                    break;
-                }
-
-                userState.setRetryCount(0);
-                userState.setCurrentState("STEP_7_INSTALLMENT");
-                responseMessage = "โอเคครับ 👍 แล้ว **Face ID (สแกนหน้า)** ใช้งานได้ปกติไหมครับ?";
-                break;
-
-            // ══════════════════════════════════════════════════════════
-            case "STEP_7_INSTALLMENT": // ตรวจ Face ID → ถามติดผ่อน/ติด iCloud ร้านอื่น
-                // ══════════════════════════════════════════════════════════
-                ScreeningAnswer faceIdAns = aiScreeningService.interpret(AiScreeningService.ScreeningType.FACE_ID, msg);
-                if (faceIdAns == ScreeningAnswer.NO) {
-                    responseMessage = handOverToAdmin(userState,
-                            "รับทราบครับ 🙏 เรื่องการสแกนหน้า เดี๋ยวแอดมินเข้ามาตรวจสอบให้นะครับ");
-                    break;
-                }
-                if (faceIdAns == ScreeningAnswer.UNCLEAR) {
-                    responseMessage = handleRetryLogic(userState,
-                            "รบกวนตอบให้น้องทันใจทราบชัดๆ นิดนึงครับ เช่น 'ปกติครับ' หรือ 'สแกนไม่ได้ค่ะ'");
-                    break;
-                }
-
-                userState.setRetryCount(0);
-                userState.setCurrentState("STEP_8_DEVICE_PHOTOS");
-                responseMessage = "เยี่ยมเลยครับ 😊 แล้วเครื่องมี **ติดผ่อนกับร้านอื่น หรือติดใส่ iCloud ร้านอื่น** ไหมครับ?";
-                break;
-
-            // ══════════════════════════════════════════════════════════
-            case "STEP_8_DEVICE_PHOTOS": // ตรวจติดผ่อน → ขอรูปรอบเครื่อง
-                // ══════════════════════════════════════════════════════════
-                ScreeningAnswer installAns = aiScreeningService.interpret(AiScreeningService.ScreeningType.INSTALLMENT, msg);
-                if (installAns == ScreeningAnswer.YES) {
-                    responseMessage = handOverToAdmin(userState,
-                            "ขอบคุณสำหรับข้อมูลครับ 🙏 เรื่องการติดผ่อน/ติด iCloud ร้านอื่น เดี๋ยวแอดมินเข้ามาตรวจสอบให้นะครับ");
-                    break;
-                }
-                if (installAns == ScreeningAnswer.UNCLEAR) {
-                    responseMessage = handleRetryLogic(userState,
-                            "รบกวนยืนยันใหม่อีกครั้งครับ เช่น 'ไม่ติดผ่อนครับ' หรือ 'เครื่องเปล่าครับ'");
-                    break;
-                }
-
-                userState.setRetryCount(0);
-                userState.setCurrentState(PHOTO_STATE);
-                lineMessageService.sendImages(userState.getLineUserId(), List.of(
-                        DEVICE_PHOTO_EXAMPLE_IMAGE_URL,
-                        MIRROR_PHOTO_GUIDE_IMAGE_URL
-                ));
-                responseMessage = "ผ่านการตรวจสอบเบื้องต้นเรียบร้อยครับ 🎉✅\n\n" +
-                        "เพื่อให้แอดมินประเมินสภาพภายนอกได้ชัดเจน รบกวนลูกค้า:\n" +
-                        "📸 **ถ่ายรูปรอบเครื่อง 4-5 รูป** (หน้า-หลัง-ข้าง)\n" +
-                        "ส่งมาให้น้องทันใจดูสภาพหน่อยครับ\n" +
-                        "🪞 ลูกค้าที่มีมือถือเครื่องเดียว ถ่ายผ่านกระจกเงาได้เลยครับ (ดูวิธีตามรูปคู่มือที่แนบให้ด้านบนได้เลยครับ)✨";
-                break;
-
-            // ══════════════════════════════════════════════════════════
-            case PHOTO_STATE: // รับรูปรอบเครื่อง → จบการคัดกรอง (ไม่ส่งการ์ดให้แอดมิน)
-                // ══════════════════════════════════════════════════════════
-                if (msg.equals("[รูปภาพ]")) {
-                    responseMessage = "น้องทันใจได้รับรูปแล้วครับ 📸 ทยอยส่งมาให้ครบ 4-5 รูปได้เลยนะครับ\n" +
-                            "(หากส่งครบแล้ว รบกวนพิมพ์บอกแอดมินว่า **'ครบแล้ว'** ด้วยนะครับ ✨)";
-                    break;
-                }
-
-                boolean isImageBatchReceived = msg.contains("ครบ") || msg.contains("ส่งแล้ว") || msg.contains("เรียบร้อย");
-                if (!isImageBatchReceived) {
-                    responseMessage = handleRetryLogic(userState,
-                            "น้องทันใจกำลังรอรูปรอบเครื่องอยู่นะครับ 📸\n(หากส่งรูปครบแล้ว พิมพ์บอกแอดมินว่า **'ครบแล้ว'** ได้เลยครับ ✨)");
-                    break;
-                }
-
-                responseMessage = handOverToAdmin(userState,
-                        "ได้รับรูปรอบเครื่องเรียบร้อยครับ 📸 น้องทันใจคัดกรองข้อมูลเบื้องต้นครบแล้ว " +
-                                "เดี๋ยวแอดมินเข้ามาตรวจสอบสภาพเครื่องและแจ้งรายละเอียดการจำนำให้นะครับ");
-                break;
-
-            // ══════════════════════════════════════════════════════════
-            case ADMIN_MODE: // แอดมินดูแลอยู่ → บอทเงียบ
-            case "ADMIN_PHOTO_CHECK":
-            case "REJECTED":
-                // ══════════════════════════════════════════════════════════
-                return null;
-
-            // ══════════════════════════════════════════════════════════
-            default:
-                // state ที่ flow นี้ไม่มี (เช่น สเต็ปท้ายของผ่อนบอลลูนที่ค้างมาจากข้อมูลเก่า)
-                // → เริ่มคัดกรองจำนำ iCloud ใหม่ตั้งแต่ถามรุ่น แทนการปล่อยให้ลูกค้าค้าง
-                // ══════════════════════════════════════════════════════════
-                log.warn("🔒 [iCloud] พบ state ที่ flow จำนำ iCloud ไม่รู้จัก userId={} state={} → เริ่มคัดกรองใหม่",
+        String reply = switch (state) {
+            case START_STATE -> greet(userState);
+            case BASIC_INFO_STATE, LEGACY_PROVINCE_STATE, LEGACY_AGE_STATE, LEGACY_REPAIR_STATE ->
+                    collectBasicInfo(userState, msg);
+            case CONDITION_STATE -> screenCondition(userState, msg);
+            case LEGACY_FACE_ID_STATE -> askInstallment(userState); // เวอร์ชันนี้ไม่ถาม Face ID แล้ว
+            case INSTALLMENT_STATE -> screenInstallment(userState, msg);
+            case LEGACY_PHOTO_STATE -> finishWithoutReply(userState); // เคยขอรูปไปแล้ว → จบให้แอดมินดูเอง
+            default -> {
+                // state ที่ flow นี้ไม่มี (เช่น สเต็ปท้ายของผ่อนบอลลูน) → เริ่มคัดกรองใหม่ แทนการปล่อยลูกค้าค้าง
+                log.warn("🔒 [iCloud] state ที่ไม่รู้จัก userId={} state={} → เริ่มคัดกรองใหม่",
                         userState.getLineUserId(), state);
-                responseMessage = greetAndAskModel(userState);
-                break;
+                yield greet(userState);
+            }
+        };
+
+        return saveAndReturn(userState, msg, reply);
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // 1) ทักทาย + ถามข้อมูลพื้นฐาน 3 ข้อ (2 บับเบิลตามสคริปต์)
+    // ══════════════════════════════════════════════════════════
+    private String greet(UserState userState) {
+        // ล้างข้อมูลจากรอบก่อน — flow นี้ถามเฉพาะข้อที่ยังขาด ถ้าไม่ล้าง ลูกค้าเก่าจะโดนข้ามคำถาม
+        userState.setDeviceModel(null);
+        userState.setCapacity(null);
+        userState.setProvince(null);
+        userState.setAge(null);
+        userState.setRetryCount(0);
+        userState.setCurrentState(BASIC_INFO_STATE);
+        return ChatReply.bubbles(GREETING, String.join("\n\n", ASK_MODEL_AND_CAPACITY, ASK_PROVINCE, ASK_AGE));
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // รับ รุ่น/ความจุ/จังหวัด/อายุ — เก็บเท่าที่ได้ แล้วถามเฉพาะข้อที่ยังขาด
+    // ══════════════════════════════════════════════════════════
+    private String collectBasicInfo(UserState userState, String msg) {
+        if (IphoneModelPolicy.isUnsupportedBelowIphone13Message(msg)) {
+            userState.setRetryCount(0);
+            return IphoneModelPolicy.UNSUPPORTED_BELOW_IPHONE_13_MESSAGE;
         }
 
-        return saveAndReturn(userState, msg, responseMessage);
-    }
+        ExtractedData data = aiDataExtractorService.extractInfo(msg, userState.getLastUserMessage());
+        boolean gotNewInfo = false;
+        boolean phoneNumbersInThisMessage = false;
 
-    private String greetAndAskModel(UserState userState) {
+        if (userState.getDeviceModel() == null) {
+            String model = resolveModel(data.deviceModel(), msg);
+            if (model != null) {
+                if (IphoneModelPolicy.isUnsupportedBelowIphone13Model(model)) {
+                    userState.setRetryCount(0);
+                    return IphoneModelPolicy.UNSUPPORTED_BELOW_IPHONE_13_MESSAGE;
+                }
+                userState.setDeviceModel(model);
+                gotNewInfo = true;
+                phoneNumbersInThisMessage = true;
+            }
+        }
+
+        if (userState.getCapacity() == null && !isUnknown(data.capacity())) {
+            userState.setCapacity(data.capacity());
+            gotNewInfo = true;
+            phoneNumbersInThisMessage = true;
+        }
+
+        if (userState.getProvince() == null && !isUnknown(data.province())) {
+            userState.setProvince(data.province());
+            gotNewInfo = true;
+        }
+
+        if (userState.getAge() == null) {
+            Integer age = resolveAge(data.age(), msg, phoneNumbersInThisMessage);
+            if (age != null) {
+                if (age < MIN_AGE || age > MAX_AGE) {
+                    return handOverToAdmin(userState,
+                            "ขอบคุณที่แจ้งนะครับ 🙏🏻 เกณฑ์อายุที่กำหนดอยู่ที่ **18 - 55 ปี** เดี๋ยวแอดมินเข้ามาดูแลต่อให้นะครับ");
+                }
+                userState.setAge(age);
+                gotNewInfo = true;
+            }
+        }
+
+        List<String> missing = missingBasicInfoQuestions(userState);
+        if (missing.isEmpty()) {
+            userState.setRetryCount(0);
+            userState.setCurrentState(CONDITION_STATE);
+            return CONDITION_QUESTION;
+        }
+
+        String missingQuestions = String.join("\n\n", missing);
+        if (!gotNewInfo) {
+            return handleRetryLogic(userState, "รบกวนลูกค้าแจ้งข้อมูลตามนี้นะครับ 🙏🏻\n\n" + missingQuestions);
+        }
+        // ได้ข้อมูลเพิ่มแล้ว → ถามต่อเฉพาะข้อที่ยังขาด ไม่ทวนสิ่งที่ลูกค้าเพิ่งตอบ
         userState.setRetryCount(0);
-        userState.setCurrentState("STEP_2_CAPACITY");
-        return "สวัสดีครับ 🙏😊 น้องทันใจยินดีให้บริการ **จำนำ iCloud** 🔒 ครับ ขออนุญาตสอบถามข้อมูลเบื้องต้นนะครับ\n" +
-                "👉 ลูกค้าใช้ไอโฟน **รุ่นไหน** ครับ? (เช่น 13 Pro Max, 15 Pro, 16)";
+        return missingQuestions;
     }
 
-    private String saveAndReturn(UserState userState, String msg, String responseMessage) {
-        if (responseMessage != null) {
+    private List<String> missingBasicInfoQuestions(UserState userState) {
+        List<String> questions = new ArrayList<>();
+        boolean noModel = userState.getDeviceModel() == null;
+        boolean noCapacity = userState.getCapacity() == null;
+        if (noModel && noCapacity) {
+            questions.add(ASK_MODEL_AND_CAPACITY);
+        } else if (noModel) {
+            questions.add("👉🏻ลูกค้าใช้ไอโฟนรุ่นไหนครับ");
+        } else if (noCapacity) {
+            questions.add(ASK_CAPACITY_ONLY);
+        }
+        if (userState.getProvince() == null) questions.add(ASK_PROVINCE);
+        if (userState.getAge() == null) questions.add(ASK_AGE);
+        return questions;
+    }
+
+    /**
+     * อ่านรุ่นแบบเดียวกับผ่อนบอลลูน (IphoneModelResolver) แต่ข้อความของ flow นี้อาจมีอายุปนมาด้วย
+     * → ตอน AI ล่ม ห้ามเดา "18 ปี" เป็น iPhone 18
+     */
+    private String resolveModel(String aiModel, String msg) {
+        if (isUnknown(aiModel) && LEADING_AGE.matcher(msg).find()) return null;
+        String model = IphoneModelResolver.resolve(aiModel, msg);
+        return isUnknown(model) ? null : model;
+    }
+
+    /**
+     * ใช้อายุจาก AI เป็นหลัก — ถ้า AI ตอบ 0 จะอ่านเองเฉพาะกรณีที่ "ไม่มีทางเป็นเลขอื่น" เท่านั้น
+     * (ข้อความนี้อาจมีเลขรุ่น/ความจุปนอยู่ ถ้าเดาผิดลูกค้าจะโดนตัดเกณฑ์อายุทั้งที่ไม่ใช่)
+     */
+    private Integer resolveAge(Integer aiAge, String msg, boolean phoneNumbersInThisMessage) {
+        if (aiAge != null && aiAge > 0) return aiAge;
+
+        String normalized = normalizeThaiDigits(msg);
+        Matcher explicit = EXPLICIT_AGE.matcher(normalized);
+        if (explicit.find()) {
+            return Integer.parseInt(explicit.group(1) != null ? explicit.group(1) : explicit.group(2));
+        }
+        if (phoneNumbersInThisMessage) return null;
+
+        // ตอบมาเป็นตัวเลข 2 หลักก้อนเดียว เช่น "25" / "25 ครับ" — เว้น 11-18 ที่อาจเป็นเลขรุ่น
+        List<String> numbers = NUMBER.matcher(normalized).results().map(java.util.regex.MatchResult::group).toList();
+        if (numbers.size() == 1 && numbers.get(0).length() == 2) {
+            int value = Integer.parseInt(numbers.get(0));
+            if (value < 11 || value > 18) return value;
+        }
+        return null;
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // 2) เคยซ่อม / มีการชำรุด
+    // ══════════════════════════════════════════════════════════
+    private String screenCondition(UserState userState, String msg) {
+        ScreeningAnswer answer = aiScreeningService.interpret(AiScreeningService.ScreeningType.CONDITION, msg);
+        if (answer == ScreeningAnswer.YES) {
+            return handOverToAdmin(userState,
+                    "ขอบคุณสำหรับข้อมูลนะครับ 🙏🏻 เรื่องประวัติการซ่อม/สภาพเครื่อง เดี๋ยวแอดมินเข้ามาตรวจสอบให้นะครับ");
+        }
+        if (answer == ScreeningAnswer.UNCLEAR) {
+            return handleRetryLogic(userState,
+                    "รบกวนตอบให้แอดมินทราบชัดๆ อีกนิดนะครับ 🙏🏻 เช่น 'ไม่เคยซ่อม ไม่มีชำรุดครับ' หรือ 'ฝาหลังแตกครับ'");
+        }
+        return askInstallment(userState);
+    }
+
+    private String askInstallment(UserState userState) {
+        userState.setRetryCount(0);
+        userState.setCurrentState(INSTALLMENT_STATE);
+        return INSTALLMENT_QUESTION;
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // 3) ติดผ่อน / ติดจำนำไอคราว / ติดรีไฟแนนซ์
+    // ══════════════════════════════════════════════════════════
+    private String screenInstallment(UserState userState, String msg) {
+        ScreeningAnswer answer = aiScreeningService.interpret(AiScreeningService.ScreeningType.INSTALLMENT, msg);
+        if (answer == ScreeningAnswer.YES) {
+            return handOverToAdmin(userState,
+                    "ขอบคุณสำหรับข้อมูลครับ 🙏🏻 เรื่องการติดผ่อน/ติดจำนำไอคราว/ติดรีไฟแนนซ์ เดี๋ยวแอดมินเข้ามาตรวจสอบให้นะครับ");
+        }
+        if (answer == ScreeningAnswer.UNCLEAR) {
+            return handleRetryLogic(userState,
+                    "รบกวนยืนยันอีกครั้งนะครับ 🙏🏻 เช่น 'ไม่ติดอะไรครับ' หรือ 'เครื่องเปล่าครับ'");
+        }
+        return requestPhotosAndFinish(userState);
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // 4) ขอแคปตั้งค่า + รูปรอบเครื่อง → จบ flow ทันที (ไม่รอ "ครบแล้ว" ไม่ส่งการ์ด)
+    // ══════════════════════════════════════════════════════════
+    private String requestPhotosAndFinish(UserState userState) {
+        userState.setRetryCount(0);
+        userState.setPreviousState(null);
+        userState.setCurrentState(ADMIN_MODE);
+        log.info("🔒 [iCloud] คัดกรองครบ ขอรูปแล้วพักบอทให้แอดมินดูเอง (ไม่ส่งการ์ด) userId={}", userState.getLineUserId());
+
+        // ส่งข้อความ + รูปคู่มือใน push เดียว ให้ข้อความขึ้นก่อนรูปเหมือนแชทแอดมิน
+        boolean sent = lineMessageService.trySendTextWithImages(userState.getLineUserId(), PHOTO_REQUEST,
+                List.of(MIRROR_PHOTO_GUIDE_IMAGE_URL, DEVICE_PHOTO_EXAMPLE_IMAGE_URL));
+        // push ไม่สำเร็จ → ตอบข้อความทาง reply แทน ลูกค้าจะได้รู้ว่าต้องส่งอะไร (แม้ไม่มีรูปคู่มือ)
+        return sent ? null : PHOTO_REQUEST;
+    }
+
+    private String finishWithoutReply(UserState userState) {
+        userState.setRetryCount(0);
+        userState.setCurrentState(ADMIN_MODE);
+        return null;
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // 🛠️ Helpers
+    // ══════════════════════════════════════════════════════════
+
+    private String saveAndReturn(UserState userState, String msg, String reply) {
+        if (reply != null) {
             userState.setLastUserMessage(msg);
         }
-        updateFollowUpReminder(userState, responseMessage != null);
+        // flow นี้ไม่มีขั้นที่ต้องเตือนลูกค้าเงียบ → ล้างตัวเตือนเสมอ (กันค่าค้างจากเวอร์ชันก่อน)
+        userState.setFollowUpReminderStartedAt(null);
+        userState.setFollowUpReminderSent(false);
         userStateRepository.save(userState);
-        return responseMessage;
+        return reply;
     }
 
     /**
@@ -333,39 +364,22 @@ public class IcloudFlowService implements ServiceFlowHandler {
         int currentRetry = (userState.getRetryCount() != null ? userState.getRetryCount() : 0) + 1;
         if (currentRetry >= MAX_RETRY_ATTEMPTS) {
             return handOverToAdmin(userState,
-                    "น้องทันใจดูเหมือนจะยังไม่เข้าใจข้อมูลส่วนนี้ 😅 เพื่อความรวดเร็ว เดี๋ยวแอดมินเข้ามาช่วยดูแลเคสนี้ให้นะครับ");
+                    "แอดมินขออนุญาตเข้ามาดูแลเคสนี้ต่อให้เองนะครับ 🙏🏻");
         }
         userState.setRetryCount(currentRetry);
         return retryPrompt;
-    }
-
-    private Integer extractAge(String msg, String lastMessage) {
-        Integer age = aiDataExtractorService.extractInfo(msg, lastMessage).age();
-        if (age == null || age == 0) {
-            try {
-                age = Integer.parseInt(msg.replaceAll("[^0-9]", ""));
-            } catch (NumberFormatException ignored) {
-                // ไม่มีตัวเลขในข้อความ → ให้ retry ถามใหม่
-            }
-        }
-        return age;
     }
 
     private boolean isUnknown(String value) {
         return value == null || value.isBlank() || "unknown".equalsIgnoreCase(value.trim());
     }
 
-    // ตัวเตือนลูกค้าเงียบ (CustomerFollowUpReminderScheduler) ทำงานตอนรอรูปรอบเครื่องเหมือนผ่อนบอลลูน
-    private void updateFollowUpReminder(UserState userState, boolean botAskedCustomerToContinue) {
-        if (!PHOTO_STATE.equals(userState.getCurrentState())) {
-            userState.setFollowUpReminderStartedAt(null);
-            userState.setFollowUpReminderSent(false);
-            return;
+    private String normalizeThaiDigits(String value) {
+        StringBuilder builder = new StringBuilder(value.length());
+        for (char c : value.toCharArray()) {
+            builder.append(c >= '๐' && c <= '๙' ? (char) ('0' + (c - '๐')) : c);
         }
-        if (botAskedCustomerToContinue) {
-            userState.setFollowUpReminderStartedAt(LocalDateTime.now(BANGKOK_ZONE));
-            userState.setFollowUpReminderSent(false);
-        }
+        return builder.toString();
     }
 
     private boolean isBusinessHours() {
@@ -377,6 +391,6 @@ public class IcloudFlowService implements ServiceFlowHandler {
         if (isBusinessHours()) {
             return prefixText + " รบกวนรอสักครู่นะครับ ⏳";
         }
-        return prefixText + "\n\nแต่ตอนนี้นอกเวลาทำการแล้ว (เปิด 08:30 - 19:00 น.) พรุ่งนี้เช้าเวลา 08:30 น. แอดมินจะรีบเข้ามาดูแลให้เป็นคิวแรกเลยนะครับ 🙏💤";
+        return prefixText + "\n\nแต่ตอนนี้นอกเวลาทำการแล้ว (เปิด 08:30 - 19:00 น.) พรุ่งนี้เช้าเวลา 08:30 น. แอดมินจะรีบเข้ามาดูแลให้เป็นคิวแรกเลยนะครับ 🙏🏻💤";
     }
 }

@@ -17,7 +17,9 @@ public class AiScreeningService {
     public enum ScreeningType {
         REPAIR,
         FACE_ID,
-        INSTALLMENT
+        INSTALLMENT,
+        /** จำนำ iCloud: "เคยซ่อมมั้ย + มีการชำรุดมั้ย" ถามรวมในข้อความเดียว */
+        CONDITION
     }
 
     private final ChatClient chatClient;
@@ -84,6 +86,7 @@ public class AiScreeningService {
             case REPAIR -> interpretRepairByRules(msg);
             case FACE_ID -> interpretFaceIdByRules(msg);
             case INSTALLMENT -> interpretInstallmentByRules(msg);
+            case CONDITION -> interpretRepairByRules(msg);
         };
     }
 

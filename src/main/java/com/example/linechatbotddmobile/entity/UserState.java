@@ -37,6 +37,11 @@ public class UserState {
     @Column(name = "province")
     private String province;
 
+    // อายุลูกค้า — flow จำนำ iCloud ถาม รุ่น/ความจุ/จังหวัด/อายุ พร้อมกันในข้อความเดียว
+    // ลูกค้าอาจตอบแยกหลายข้อความ จึงต้องจำค่าที่ได้แล้วไว้ระหว่างรอข้อที่ยังขาด
+    @Column(name = "age")
+    private Integer age;
+
     @Column(name = "retry_count")
     @Builder.Default
     private Integer retryCount = 0; // กำหนดค่าเริ่มต้นเป็น 0

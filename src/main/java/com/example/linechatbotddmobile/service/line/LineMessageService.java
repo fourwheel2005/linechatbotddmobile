@@ -210,6 +210,31 @@ public class LineMessageService {
         }
     }
 
+    /**
+     * 💬🖼️ ส่ง "ข้อความ 1 ก้อน ตามด้วยรูป" ใน push เดียว — ลูกค้าเห็นข้อความก่อนแล้วรูปต่อท้ายเสมอ
+     * (ถ้าส่งรูปด้วย push แยก แล้วตอบข้อความด้วย reply รูปจะมาถึงก่อนข้อความ)
+     * push 1 ครั้งนับเป็น 1 ข้อความของโควตา LINE OA เท่ากับการส่งรูปอย่างเดียว
+     *
+     * @return true ถ้าส่งสำเร็จ — ถ้า false ผู้เรียกควรตอบข้อความทาง reply แทน ลูกค้าจะได้ไม่เงียบ
+     */
+    public boolean trySendTextWithImages(String to, String text, List<String> imageUrls) {
+        try {
+            List<Message> messages = new java.util.ArrayList<>();
+            messages.add(new TextMessage(text));
+            imageUrls.stream()
+                    .limit(4) // รวมข้อความแล้วไม่เกิน 5 message ต่อ push
+                    .map(url -> (Message) new ImageMessage(URI.create(url), URI.create(url)))
+                    .forEach(messages::add);
+            PushMessageRequest pushMessageRequest = new PushMessageRequest(to, messages, false, null);
+            messagingApiClient.pushMessage(UUID.randomUUID(), pushMessageRequest)
+                    .get(LINE_PUSH_TIMEOUT_SEC, TimeUnit.SECONDS);
+            return true;
+        } catch (Exception e) {
+            log.error("❌ เกิดข้อผิดพลาดในการส่งข้อความพร้อมรูปถึง: {}", to, e);
+            return false;
+        }
+    }
+
     // =========================================================
     // Private Helper Methods
     // =========================================================

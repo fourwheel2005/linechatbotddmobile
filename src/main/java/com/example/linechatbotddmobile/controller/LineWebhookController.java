@@ -6,7 +6,9 @@ import com.example.linechatbotddmobile.repository.UserStateRepository;
 import com.example.linechatbotddmobile.service.line.ChatFlowManager; // ปรับให้ตรง
 import com.example.linechatbotddmobile.service.line.UserConversationLockService;
 import com.example.linechatbotddmobile.service.line.UserStateService;
+import com.example.linechatbotddmobile.util.ChatReply;
 import com.linecorp.bot.messaging.client.MessagingApiClient;
+import com.linecorp.bot.messaging.model.Message;
 import com.linecorp.bot.messaging.model.PushMessageRequest;
 import com.linecorp.bot.messaging.model.ReplyMessageRequest;
 import com.linecorp.bot.messaging.model.TextMessage;
@@ -192,7 +194,7 @@ public class LineWebhookController {
 
                         if (responseText != null && !responseText.isEmpty()) {
                             messagingApiClient.replyMessage(new ReplyMessageRequest(
-                                    replyToken, List.of(new TextMessage(responseText)), false
+                                    replyToken, toTextMessages(responseText), false
                             ));
                         }
                     }
@@ -297,7 +299,7 @@ public class LineWebhookController {
             String replyText = chatFlowManager.handleTextMessage(lineUserId, userMessage);
             if (replyText != null && !replyText.trim().isEmpty()) {
                 messagingApiClient.replyMessage(new ReplyMessageRequest(
-                        replyToken, List.of(new TextMessage(replyText)), false
+                        replyToken, toTextMessages(replyText), false
                 ));
             }
         } catch (Exception e) {
@@ -321,7 +323,7 @@ public class LineWebhookController {
         String replyText = chatFlowManager.handleTextMessage(lineUserId, combinedLocationText);
         if (replyText != null && !replyText.isEmpty()) {
             messagingApiClient.replyMessage(new ReplyMessageRequest(
-                    replyToken, List.of(new TextMessage(replyText)), false
+                    replyToken, toTextMessages(replyText), false
             ));
         } else {
             messagingApiClient.replyMessage(new ReplyMessageRequest(
@@ -360,7 +362,7 @@ public class LineWebhookController {
             // เด้งแจ้งลูกค้า
             if (result.messageToCustomer() != null) {
                 messagingApiClient.pushMessage(null, new PushMessageRequest(
-                        targetUserId, List.of(new TextMessage(result.messageToCustomer())), false, (List<String>) null
+                        targetUserId, toTextMessages(result.messageToCustomer()), false, (List<String>) null
                 ));
             }
 
@@ -453,7 +455,17 @@ public class LineWebhookController {
         return map;
     }
 
-    private String getCustomerName(String userId) {
+    /**
+     * แปลงข้อความตอบลูกค้าเป็น message ของ LINE — flow ที่ต้องการหลายบับเบิลจะคั่นด้วย ChatReply
+     * (ข้อความปกติที่ไม่มีตัวคั่น ได้ 1 บับเบิลเหมือนเดิม)
+     */
+    static List<Message> toTextMessages(String text) {
+        return ChatReply.split(text).stream()
+                .map(bubble -> (Message) new TextMessage(bubble))
+                .toList();
+    }
+
+        private String getCustomerName(String userId) {
         return lineProfileService.getDisplayName(userId);
     }
 
