@@ -18,7 +18,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -436,13 +435,11 @@ class IcloudFlowServiceTests {
     }
 
     @Test
-    void legacyPhotoStepWaitsForPhotosAndSendsTheCardWithoutAReminder() {
+    void legacyPhotoStepWaitsForPhotosAndSendsTheCard() {
         expectPhotoCheckCard = true;
         UserState user = newUser("STEP_9_SETTINGS_PHOTO");
-        user.setFollowUpReminderStartedAt(LocalDateTime.now());
 
         assertThat(service.processMessage(user, "ครบแล้ว")).isNull();
-        assertThat(user.getFollowUpReminderStartedAt()).isNull(); // ไม่มีข้อความเตือนลูกค้าเงียบอีก
 
         service.processMessage(user, "[รูปภาพ]");
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_PHOTO_CHECK");

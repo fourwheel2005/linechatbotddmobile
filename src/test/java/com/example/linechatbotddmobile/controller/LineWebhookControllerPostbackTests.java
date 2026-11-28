@@ -198,6 +198,30 @@ class LineWebhookControllerPostbackTests {
         assertThat(result.messageToCustomer()).isEqualTo("ขอรูปตั้งค่า");
     }
 
+    // ══════════════════════════════════════════════════════════
+    // 💛 ข้อความแอดมินโชค — ปุ่มที่ส่งข้อความหาลูกค้าเริ่มนับ 20 นาทีใหม่
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void buttonThatMessagesTheCustomerRestartsTheIdleClock() {
+        UserState state = state("ADMIN_MODE", "STEP_6_FACEID", "ผ่อนบอลลูน");
+        when(userStateService.loadOrCreate(USER_ID)).thenReturn(state);
+
+        controller.processPostbackAction("resume_bot", USER_ID, "ลูกค้าทดสอบ");
+
+        verify(repository).touchLastInteraction(org.mockito.ArgumentMatchers.eq(USER_ID), any());
+    }
+
+    @Test
+    void buttonThatDoesNotMessageTheCustomerLeavesTheClockAlone() {
+        UserState state = state("ADMIN_MODE", null, "จำนำ iCloud");
+        when(userStateService.loadOrCreate(USER_ID)).thenReturn(state);
+
+        controller.processPostbackAction("approve", "icloud", USER_ID, "ลูกค้าทดสอบ"); // การ์ดเก่า → ไม่ทำอะไร
+
+        verify(repository, never()).touchLastInteraction(anyString(), any());
+    }
+
     private static UserState state(String currentState, String previousState, String serviceName) {
         UserState state = new UserState();
         state.setLineUserId(USER_ID);

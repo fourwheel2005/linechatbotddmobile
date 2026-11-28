@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "user_states", indexes = {
-        @Index(name = "idx_user_state_follow_up", columnList = "follow_up_reminder_started_at, follow_up_reminder_sent")
+        @Index(name = "idx_user_state_idle_nudge", columnList = "last_interaction_at, idle_nudge_sent")
 })
 @Data // สร้าง Getter/Setter ให้อัตโนมัติด้วย Lombok
 @NoArgsConstructor // สร้าง Default Constructor
@@ -46,10 +46,13 @@ public class UserState {
     @Builder.Default
     private Integer retryCount = 0; // กำหนดค่าเริ่มต้นเป็น 0
 
-    @Column(name = "follow_up_reminder_started_at")
-    private LocalDateTime followUpReminderStartedAt;
+    // 💛 ข้อความ "แอดมินโชค" เมื่อลูกค้าเงียบ 20 นาที (CustomerIdleNudgeScheduler)
+    // เวลาที่ลูกค้าส่งข้อความล่าสุดแล้วบอทรับไปจัดการ (เวลาไทย) — ตั้งผ่าน UserStateRepository.touchLastInteraction เท่านั้น
+    @Column(name = "last_interaction_at")
+    private LocalDateTime lastInteractionAt;
 
-    @Column(name = "follow_up_reminder_sent")
+    // ส่งข้อความแอดมินโชคไปแล้วหรือยัง — ส่งได้ครั้งเดียวต่อ 1 แชท (คงค่าไว้แม้ลูกค้าพิมพ์ "เริ่มใหม่")
+    @Column(name = "idle_nudge_sent")
     @Builder.Default
-    private Boolean followUpReminderSent = false;
+    private Boolean idleNudgeSent = false;
 }

@@ -15,7 +15,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -112,7 +111,6 @@ public class BalloonFlowService implements ServiceFlowHandler {
             userState.setPreviousState(state);
             userState.setCurrentState("ADMIN_MODE");
             userState.setLastUserMessage(msg);
-            clearFollowUpReminder(userState);
             userStateRepository.save(userState);
             lineMessageService.sendEmergencyCard(ADMIN_GROUP_ID, getServiceName(), "balloon", getCustomerName(userId), userId, "ลูกค้าต้องการคุยกับแอดมินนุด🫶🏻🥳💵");
 
@@ -465,7 +463,6 @@ public class BalloonFlowService implements ServiceFlowHandler {
         if (responseMessage != null) {
             userState.setLastUserMessage(msg);
         }
-        updateFollowUpReminder(userState, responseMessage != null);
         userStateRepository.save(userState);
 
         return responseMessage;
@@ -504,28 +501,6 @@ public class BalloonFlowService implements ServiceFlowHandler {
 
     private String getCustomerName(String userId) {
         return lineProfileService.getDisplayName(userId);
-    }
-
-    private void updateFollowUpReminder(UserState userState, boolean botAskedCustomerToContinue) {
-        if (!isFollowUpReminderState(userState.getCurrentState())) {
-            clearFollowUpReminder(userState);
-            return;
-        }
-
-        if (botAskedCustomerToContinue) {
-            userState.setFollowUpReminderStartedAt(LocalDateTime.now(BANGKOK_ZONE));
-            userState.setFollowUpReminderSent(false);
-        }
-    }
-
-    private boolean isFollowUpReminderState(String currentState) {
-        return "STEP_9_SETTINGS_PHOTO".equals(currentState)
-                || "STEP_10_NAME".equals(currentState);
-    }
-
-    private void clearFollowUpReminder(UserState userState) {
-        userState.setFollowUpReminderStartedAt(null);
-        userState.setFollowUpReminderSent(false);
     }
 
     // ══════════════════════════════════════════════════════════════════════

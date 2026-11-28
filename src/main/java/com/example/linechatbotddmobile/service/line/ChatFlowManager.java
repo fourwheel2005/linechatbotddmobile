@@ -11,6 +11,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 
@@ -20,6 +22,7 @@ import java.util.Set;
 public class ChatFlowManager {
 
     private static final String ADMIN_GROUP_ID = AdminGroup.MAIN_GROUP_ID;
+    private static final ZoneId BANGKOK_ZONE = ZoneId.of("Asia/Bangkok");
     private static final String BALLOON_SERVICE = "ผ่อนบอลลูน";
     private static final String ICLOUD_SERVICE = "จำนำ iCloud";
     private static final String ICLOUD_BUTTON_TEXT = "สนใจจำนำ icloud"; // ข้อความที่ปุ่มการ์ดต้อนรับส่งมา (เทียบแบบตัวพิมพ์เล็ก)
@@ -62,8 +65,16 @@ public class ChatFlowManager {
      * จึงยืม-คืน connection เฉพาะตอนแตะ DB จริงเท่านั้น
      */
     public String handleTextMessage(String lineUserId, String userMessage) {
-        return conversationLockService.callLocked(lineUserId,
-                () -> handleTextMessageLocked(lineUserId, userMessage));
+        return conversationLockService.callLocked(lineUserId, () -> {
+            String reply = handleTextMessageLocked(lineUserId, userMessage);
+            // 💛 เริ่มนับ 20 นาทีของข้อความแอดมินโชคใหม่ทุกครั้งที่บอทรับข้อความไปจัดการ
+            // (ถ้าเคสอยู่ในมือแอดมิน CustomerIdleNudgeScheduler จะข้ามให้เอง)
+            // ทำหลังสุดเสมอ และ UPDATE แค่คอลัมน์เดียว จึงไม่ทับ state ที่ flow เพิ่งบันทึก
+            if (userMessage != null && !userMessage.trim().isEmpty()) {
+                userStateRepository.touchLastInteraction(lineUserId, LocalDateTime.now(BANGKOK_ZONE));
+            }
+            return reply;
+        });
     }
 
     private String handleTextMessageLocked(String lineUserId, String userMessage) {
@@ -78,6 +89,12 @@ public class ChatFlowManager {
         if (msgLower.equals("เริ่มใหม่") || msgLower.equals("ยกเลิก")) {
             chatHistoryRepository.deleteByLineUserId(lineUserId);
             userStateRepository.delete(userState);
+            // สร้างแถวใหม่ว่างๆ แต่คงสถานะ "ส่งข้อความแอดมินโชคไปแล้ว" ไว้ — ข้อความนี้ส่งได้ครั้งเดียวต่อ 1 แชท
+            // พิมพ์ "เริ่มใหม่" ต้องไม่ทำให้ลูกค้าได้ข้อความซ้ำ
+            UserState freshState = new UserState();
+            freshState.setLineUserId(lineUserId);
+            freshState.setIdleNudgeSent(Boolean.TRUE.equals(userState.getIdleNudgeSent()));
+            userStateRepository.save(freshState);
             return "ล้างข้อมูลเรียบร้อยแล้วครับ 🔄 ลูกค้าสามารถพิมพ์ 'สนใจผ่อน' เพื่อเริ่มต้นใหม่ได้เลยครับ 😊";
         }
 
@@ -209,8 +226,6 @@ public class ChatFlowManager {
         userState.setPreviousState(null);
         userState.setRetryCount(0);
         userState.setLastUserMessage(userMessage);
-        userState.setFollowUpReminderStartedAt(null);
-        userState.setFollowUpReminderSent(false);
         userStateRepository.save(userState);
 
         for (ServiceFlowHandler handler : flowHandlers) {

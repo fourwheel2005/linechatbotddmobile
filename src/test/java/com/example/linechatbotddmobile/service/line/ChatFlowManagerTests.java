@@ -284,4 +284,54 @@ class ChatFlowManagerTests {
         verify(lineMessageService, never()).sendWelcomeCard(anyString()); // ไม่เด้งการ์ดทับตอนแอดมินคุยอยู่
         verify(aiChatService, never()).generateResponse(anyString(), anyString());
     }
+
+    // ══════════════════════════════════════════════════════════
+    // 💛 ข้อความแอดมินโชค (ลูกค้าเงียบ 20 นาที)
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void everyHandledMessageRestartsTheTwentyMinuteClock() {
+        givenState("STEP_4_AGE", "ผ่อนบอลลูน");
+
+        manager.handleTextMessage(USER_ID, "ราชบุรี");
+
+        org.mockito.InOrder order = Mockito.inOrder(balloonHandler, userStateRepository);
+        order.verify(balloonHandler).processMessage(any(UserState.class), anyString());
+        // บันทึกเวลาหลัง flow ทำงานเสร็จเสมอ (UPDATE คอลัมน์เดียว ไม่ทับ state ที่ flow บันทึก)
+        order.verify(userStateRepository).touchLastInteraction(org.mockito.ArgumentMatchers.eq(USER_ID), any());
+    }
+
+    @Test
+    void blankMessagesDoNotTouchTheClock() {
+        manager.handleTextMessage(USER_ID, "   ");
+
+        verify(userStateRepository, never()).touchLastInteraction(anyString(), any());
+    }
+
+    @Test
+    void restartKeepsTheAlreadySentFlagSoTheMessageIsNeverSentTwice() {
+        UserState userState = givenState("STEP_6_FACEID", "ผ่อนบอลลูน");
+        userState.setIdleNudgeSent(true);
+
+        manager.handleTextMessage(USER_ID, "เริ่มใหม่");
+
+        verify(userStateRepository).delete(userState);
+        org.mockito.ArgumentCaptor<UserState> fresh = org.mockito.ArgumentCaptor.forClass(UserState.class);
+        verify(userStateRepository).save(fresh.capture());
+        assertThat(fresh.getValue().getLineUserId()).isEqualTo(USER_ID);
+        assertThat(fresh.getValue().getCurrentState()).isNull();
+        assertThat(fresh.getValue().getServiceName()).isNull();
+        assertThat(fresh.getValue().getIdleNudgeSent()).isTrue();
+    }
+
+    @Test
+    void restartBeforeTheMessageWasSentStillAllowsIt() {
+        givenState("STEP_6_FACEID", "ผ่อนบอลลูน");
+
+        manager.handleTextMessage(USER_ID, "เริ่มใหม่");
+
+        org.mockito.ArgumentCaptor<UserState> fresh = org.mockito.ArgumentCaptor.forClass(UserState.class);
+        verify(userStateRepository).save(fresh.capture());
+        assertThat(fresh.getValue().getIdleNudgeSent()).isFalse();
+    }
 }

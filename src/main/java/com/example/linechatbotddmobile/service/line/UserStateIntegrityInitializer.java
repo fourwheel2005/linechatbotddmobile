@@ -105,9 +105,7 @@ public class UserStateIntegrityInitializer implements SmartInitializingSingleton
                 UPDATE user_states
                 SET service_name = ?, current_state = ?, previous_state = ?,
                     capacity = ?, last_user_message = ?, device_model = ?,
-                    full_name = ?, province = ?, retry_count = 0,
-                    follow_up_reminder_started_at = NULL,
-                    follow_up_reminder_sent = FALSE
+                    full_name = ?, province = ?, retry_count = 0
                 WHERE id = ?
                 """,
                 serviceName, ADMIN_MODE, resumeState,

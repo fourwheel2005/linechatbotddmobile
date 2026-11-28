@@ -52,8 +52,7 @@ class UserStateIntegrityInitializerTests {
                 .containsEntry("service_name", "ผ่อนบอลลูน")
                 .containsEntry("device_model", "13 Pro Max")
                 .containsEntry("capacity", "256GB")
-                .containsEntry("retry_count", 0)
-                .containsEntry("follow_up_reminder_sent", false);
+                .containsEntry("retry_count", 0);
 
         Map<String, Object> healthy = jdbcTemplate.queryForMap(
                 "SELECT * FROM user_states WHERE line_user_id = ?", "U-healthy");
@@ -84,8 +83,8 @@ class UserStateIntegrityInitializerTests {
         jdbcTemplate.update("""
                 INSERT INTO user_states (
                     id, line_user_id, service_name, current_state, previous_state,
-                    capacity, device_model, retry_count, follow_up_reminder_sent
-                ) VALUES (?, ?, 'ผ่อนบอลลูน', ?, ?, ?, ?, 1, TRUE)
+                    capacity, device_model, retry_count
+                ) VALUES (?, ?, 'ผ่อนบอลลูน', ?, ?, ?, ?, 1)
                 """, state.id(), state.userId(), state.currentState(), state.previousState(),
                 state.capacity(), state.model());
     }
@@ -103,8 +102,7 @@ class UserStateIntegrityInitializerTests {
                     current_state VARCHAR(255), previous_state VARCHAR(255),
                     capacity VARCHAR(255), last_user_message TEXT,
                     device_model VARCHAR(255), full_name VARCHAR(255), province VARCHAR(255),
-                    retry_count INTEGER, follow_up_reminder_started_at TIMESTAMP,
-                    follow_up_reminder_sent BOOLEAN
+                    retry_count INTEGER
                 )
                 """;
     }

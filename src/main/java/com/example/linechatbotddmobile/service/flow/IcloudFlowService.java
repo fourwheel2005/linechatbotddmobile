@@ -372,9 +372,6 @@ public class IcloudFlowService implements ServiceFlowHandler {
         if (reply != null) {
             userState.setLastUserMessage(msg);
         }
-        // flow นี้ไม่มีขั้นที่ต้องเตือนลูกค้าเงียบ → ล้างตัวเตือนเสมอ (กันค่าค้างจากเวอร์ชันก่อน)
-        userState.setFollowUpReminderStartedAt(null);
-        userState.setFollowUpReminderSent(false);
         userStateRepository.save(userState);
         return reply;
     }

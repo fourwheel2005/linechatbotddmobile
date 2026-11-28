@@ -20,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import jakarta.annotation.PreDestroy;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -92,6 +93,7 @@ public class LineWebhookController {
     private final String PANIC_ADMIN_GROUP_ID = AdminGroup.PANIC_GROUP_ID;
 
     // โค้ดบริการที่อยู่ใน postback ของการ์ด (service=...) — ต้องตรงกับ toServiceCode
+    private static final java.time.ZoneId BANGKOK_ZONE = java.time.ZoneId.of("Asia/Bangkok");
     private static final String BALLOON_CODE = "balloon";
     private static final String ICLOUD_CODE = "icloud";
     private static final java.util.Set<String> APPROVE_ACTIONS = java.util.Set.of("approve", "approve_doc", "approve_credit");
@@ -278,7 +280,6 @@ public class LineWebhookController {
             rememberStepStateForResume(userState); // จำสเต็ปเดิมไว้ให้ปุ่ม "คืนบอท" พากลับมาต่อได้
             userState.setCurrentState("ADMIN_MODE");
             userState.setLastUserMessage(userMessage); // บันทึกความจำ
-            clearFollowUpReminder(userState);
             userStateRepository.save(userState);
 
             String customerName = getCustomerName(lineUserId);
@@ -386,6 +387,16 @@ public class LineWebhookController {
     }
 
     PostbackResult processPostbackAction(String action, String cardService, String targetUserId, String customerName) {
+        PostbackResult result = decidePostbackAction(action, cardService, targetUserId, customerName);
+        // 💛 ปุ่มแอดมินที่ส่งข้อความหาลูกค้า (อนุมัติ / คืนบอท) = รอลูกค้าตอบต่อ → เริ่มนับ 20 นาทีของข้อความแอดมินโชคใหม่
+        // (ปุ่มที่พักบอทไว้ เช่นอนุมัติจำนำ iCloud ตัวตั้งเวลาจะข้ามเองเพราะ state อยู่ในมือแอดมิน)
+        if (result.messageToCustomer() != null) {
+            userStateRepository.touchLastInteraction(targetUserId, LocalDateTime.now(BANGKOK_ZONE));
+        }
+        return result;
+    }
+
+    private PostbackResult decidePostbackAction(String action, String cardService, String targetUserId, String customerName) {
         UserState state = userStateService.loadOrCreate(targetUserId);
 
         boolean isApprove = APPROVE_ACTIONS.contains(action);
@@ -447,7 +458,6 @@ public class LineWebhookController {
 
         state.setCurrentState("ADMIN_MODE"); // แอดมินคุยรายละเอียดการจำนำต่อในแชทเอง — บอทเงียบ
         state.setPreviousState(null);
-        clearFollowUpReminder(state);
         userStateRepository.save(state);
         return new PostbackResult(
                 "✅ รูปรอบเครื่องผ่าน — 🔒 จำนำ iCloud (ลูกค้า: " + customerName + ")\n"
@@ -459,7 +469,6 @@ public class LineWebhookController {
         if (!isWaitingForIcloudPhotoCheck(state)) return icloudCardNoLongerPending(state, customerName);
 
         state.setCurrentState("REJECTED");
-        clearFollowUpReminder(state);
         userStateRepository.save(state);
         return new PostbackResult(
                 "❌ รูปรอบเครื่องไม่ผ่าน — 🔒 จำนำ iCloud (ลูกค้า: " + customerName + ")\n(บอทแจ้งลูกค้าแล้ว)",
@@ -487,7 +496,6 @@ public class LineWebhookController {
                 ? PHOTO_REJECTED_CUSTOMER_MESSAGE
                 : "ต้องขออภัยด้วยนะครับ 🙏 จากการตรวจสอบข้อมูล ยังไม่ผ่านเกณฑ์การพิจารณาครับ หากมีข้อสงสัยสอบถามแอดมินได้เลยครับ";
         state.setCurrentState("REJECTED");
-        clearFollowUpReminder(state);
         userStateRepository.save(state);
         return new PostbackResult(adminMessage, customerMessage);
     }
@@ -495,7 +503,6 @@ public class LineWebhookController {
     private PostbackResult takeCase(UserState state, String customerName) {
         rememberStepStateForResume(state);
         state.setCurrentState("ADMIN_MODE");
-        clearFollowUpReminder(state);
         userStateRepository.save(state);
         return new PostbackResult(
                 "💬 รับเรื่องแล้ว! (ปิดบอทชั่วคราว) คุยกับลูกค้า (" + customerName + ") ต่อในแชท 1-on-1 ได้เลยครับ",
@@ -540,11 +547,6 @@ public class LineWebhookController {
 
         private String getCustomerName(String userId) {
         return lineProfileService.getDisplayName(userId);
-    }
-
-    private void clearFollowUpReminder(UserState userState) {
-        userState.setFollowUpReminderStartedAt(null);
-        userState.setFollowUpReminderSent(false);
     }
 
     /**
