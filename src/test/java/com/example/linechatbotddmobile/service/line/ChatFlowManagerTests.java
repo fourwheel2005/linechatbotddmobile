@@ -31,15 +31,16 @@ class ChatFlowManagerTests {
 
     private static final String USER_ID = "U-test-1234";
     private static final String BALLOON_REPLY = "ข้อความจาก BalloonFlowService";
+    private static final String ICLOUD_REPLY = "ข้อความจาก IcloudFlowService";
 
     private UserStateRepository userStateRepository;
     private ChatHistoryRepository chatHistoryRepository;
     private AiChatService aiChatService;
     private LineMessageService lineMessageService;
-    private LineProfileService lineProfileService;
     private UserStateService userStateService;
     private UserConversationLockService conversationLockService;
     private ServiceFlowHandler balloonHandler;
+    private ServiceFlowHandler icloudHandler;
     private ChatFlowManager manager;
 
     @BeforeEach
@@ -48,24 +49,25 @@ class ChatFlowManagerTests {
         chatHistoryRepository = Mockito.mock(ChatHistoryRepository.class);
         aiChatService = Mockito.mock(AiChatService.class);
         lineMessageService = Mockito.mock(LineMessageService.class);
-        lineProfileService = Mockito.mock(LineProfileService.class);
         userStateService = Mockito.mock(UserStateService.class);
         conversationLockService = new UserConversationLockService();
         balloonHandler = Mockito.mock(ServiceFlowHandler.class);
+        icloudHandler = Mockito.mock(ServiceFlowHandler.class);
 
-        when(lineProfileService.getDisplayName(anyString())).thenReturn("ลูกค้าทดสอบ");
         when(balloonHandler.supports("ผ่อนบอลลูน")).thenReturn(true);
         when(balloonHandler.getServiceName()).thenReturn("ผ่อนบอลลูน");
         when(balloonHandler.processMessage(any(UserState.class), anyString())).thenReturn(BALLOON_REPLY);
+        when(icloudHandler.supports("จำนำ iCloud")).thenReturn(true);
+        when(icloudHandler.getServiceName()).thenReturn("จำนำ iCloud");
+        when(icloudHandler.processMessage(any(UserState.class), anyString())).thenReturn(ICLOUD_REPLY);
         when(aiChatService.generateResponse(anyString(), anyString())).thenReturn("คำตอบจาก AI");
 
         manager = new ChatFlowManager(
                 userStateRepository,
-                List.of(balloonHandler),
+                List.of(balloonHandler, icloudHandler),
                 aiChatService,
                 chatHistoryRepository,
                 lineMessageService,
-                lineProfileService,
                 userStateService,
                 conversationLockService
         );
@@ -110,7 +112,7 @@ class ChatFlowManagerTests {
 
     @Test
     void customerWithIcloudServiceNameCanStillStartBalloonFlow() {
-        // serviceName เป็น "จำนำ iCloud" ซึ่งไม่มี handler รองรับ → เดิมจะร่วงไปหา AI ตลอด
+        // ลูกค้าจำนำ iCloud ที่จบเคสไปแล้ว (REJECTED) ต้องเปลี่ยนมาสนใจผ่อนบอลลูนได้
         UserState userState = givenState("REJECTED", "จำนำ iCloud");
 
         String reply = manager.handleTextMessage(USER_ID, "สนใจผ่อน");
@@ -173,29 +175,75 @@ class ChatFlowManagerTests {
     }
 
     @Test
-    void icloudButtonTapWorksEvenWhileBalloonFlowIsInProgress() {
+    void icloudButtonTapStartsIcloudScreeningEvenWhileBalloonFlowIsInProgress() {
         // กดปุ่มจากการ์ด = ตั้งใจเปลี่ยนบริการชัดเจน ต้องรับเสมอ
         UserState userState = givenState("STEP_8_DEVICE_PHOTOS", "ผ่อนบอลลูน");
 
         String reply = manager.handleTextMessage(USER_ID, "สนใจจำนำ iCloud");
 
-        assertThat(reply).contains("จำนำ iCloud");
-        assertThat(userState.getCurrentState()).isEqualTo("ADMIN_MODE");
-        assertThat(userState.getPreviousState()).isEqualTo("STEP_8_DEVICE_PHOTOS"); // จำสเต็ปเดิมไว้ให้ปุ่มคืนบอท
-        verify(lineMessageService).sendEmergencyCard(
-                anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        assertThat(reply).isEqualTo(ICLOUD_REPLY);
+        assertThat(userState.getServiceName()).isEqualTo("จำนำ iCloud");
+        assertThat(userState.getCurrentState()).isEqualTo("STEP_1_INFO");
+        assertThat(userState.getPreviousState()).isNull();
+        verify(icloudHandler).processMessage(userState, "สนใจจำนำ iCloud");
+        verify(balloonHandler, never()).processMessage(any(UserState.class), anyString());
+        verifyNoAdminCard();
     }
 
     @Test
-    void pawnRequestWhenIdleHandsOverToAdmin() {
-        UserState userState = givenState(null, null);
+    void icloudButtonTapRestartsScreeningEvenWhileBotIsPaused() {
+        // เหมือนปุ่มบอลลูน: กดปุ่มแล้วต้องไม่เงียบ แม้ state ค้างอยู่ที่ ADMIN_MODE
+        UserState userState = givenState("ADMIN_MODE", "จำนำ iCloud");
 
         String reply = manager.handleTextMessage(USER_ID, "สนใจจำนำ iCloud");
 
-        assertThat(reply).contains("จำนำ iCloud");
-        assertThat(userState.getCurrentState()).isEqualTo("ADMIN_MODE");
+        assertThat(reply).isEqualTo(ICLOUD_REPLY);
+        assertThat(userState.getCurrentState()).isEqualTo("STEP_1_INFO");
+        verifyNoAdminCard();
+    }
+
+    @Test
+    void pawnRequestWhenIdleStartsIcloudScreeningWithoutAdminCard() {
+        UserState userState = givenState(null, null);
+
+        String reply = manager.handleTextMessage(USER_ID, "อยากจำนำไอคลาวด์ครับ");
+
+        assertThat(reply).isEqualTo(ICLOUD_REPLY);
         assertThat(userState.getServiceName()).isEqualTo("จำนำ iCloud");
-        verify(lineMessageService).sendEmergencyCard(
+        verify(balloonHandler, never()).processMessage(any(UserState.class), anyString());
+        verify(aiChatService, never()).generateResponse(anyString(), anyString());
+        verifyNoAdminCard();
+    }
+
+    @Test
+    void answersInsideIcloudFlowAreRoutedToIcloudHandlerNotReset() {
+        // กลาง flow จำนำ iCloud ลูกค้าตอบคำที่มี "จำนำ" / "สนใจ" ต้องไม่ถูกรีเซ็ตหรือดึงไปผ่อนบอลลูน
+        UserState userState = givenState("STEP_8_DEVICE_PHOTOS", "จำนำ iCloud");
+
+        assertThat(manager.handleTextMessage(USER_ID, "ไม่ได้จำนำที่ไหนครับ")).isEqualTo(ICLOUD_REPLY);
+        assertThat(manager.handleTextMessage(USER_ID, "สนใจครับ ไม่ติดผ่อน")).isEqualTo(ICLOUD_REPLY);
+        assertThat(userState.getCurrentState()).isEqualTo("STEP_8_DEVICE_PHOTOS");
+        assertThat(userState.getServiceName()).isEqualTo("จำนำ iCloud");
+        verify(balloonHandler, never()).processMessage(any(UserState.class), anyString());
+        verifyNoAdminCard();
+    }
+
+    @Test
+    void icloudStepStateIsNotTreatedAsOrphanAndRebound() {
+        // ก่อนมี flow จำนำ iCloud สเต็ปที่ serviceName = จำนำ iCloud ถูกมองเป็น state กำพร้าแล้วผูกกลับไปบอลลูน
+        UserState userState = givenState("STEP_5_REPAIR", "จำนำ iCloud");
+
+        String reply = manager.handleTextMessage(USER_ID, "25");
+
+        assertThat(reply).isEqualTo(ICLOUD_REPLY);
+        assertThat(userState.getServiceName()).isEqualTo("จำนำ iCloud");
+        assertThat(userState.getCurrentState()).isEqualTo("STEP_5_REPAIR");
+    }
+
+    private void verifyNoAdminCard() {
+        verify(lineMessageService, never()).sendEmergencyCard(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(lineMessageService, never()).sendAdminApprovalCard(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
     }
 

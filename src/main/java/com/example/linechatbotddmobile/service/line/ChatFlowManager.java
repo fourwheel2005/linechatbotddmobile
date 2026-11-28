@@ -22,6 +22,7 @@ public class ChatFlowManager {
     private static final String ADMIN_GROUP_ID = AdminGroup.MAIN_GROUP_ID;
     private static final String BALLOON_SERVICE = "ผ่อนบอลลูน";
     private static final String ICLOUD_SERVICE = "จำนำ iCloud";
+    private static final String ICLOUD_BUTTON_TEXT = "สนใจจำนำ icloud"; // ข้อความที่ปุ่มการ์ดต้อนรับส่งมา (เทียบแบบตัวพิมพ์เล็ก)
 
     /**
      * ข้อความที่ปุ่มริชเมนูส่งเข้ามา แล้วต้องตอบด้วย "การ์ดต้อนรับ" ให้ลูกค้ากดเลือกบริการเอง
@@ -49,7 +50,6 @@ public class ChatFlowManager {
     private final AiChatService aiChatService; // 🌟 ฉีด AiChatService เข้ามา
     private final ChatHistoryRepository chatHistoryRepository;
     private final LineMessageService lineMessageService;
-    private final LineProfileService lineProfileService;
     private final UserStateService userStateService;
     private final UserConversationLockService conversationLockService;
 
@@ -86,7 +86,13 @@ public class ChatFlowManager {
         // ลูกค้าที่พิมพ์คำว่า "ผ่อน" กลาง flow โดยไม่ตั้งใจ
         // ต้องอยู่ก่อนเช็ค ADMIN_MODE เพื่อกันอาการกดปุ่มแล้วเงียบ (ต้องพิมพ์ "เริ่มใหม่" เอง)
         if (trimmedMessage.equals("สนใจผ่อนบอลลูน")) {
-            return startBalloonFlow(lineUserId, userState, trimmedMessage);
+            return startFlow(BALLOON_SERVICE, lineUserId, userState, trimmedMessage);
+        }
+
+        // 🔒 ปุ่ม "จำนำ iCloud" จากการ์ดต้อนรับ → เริ่ม flow คัดกรองจำนำ iCloud ใหม่เสมอ (เหมือนปุ่มบอลลูน)
+        // กดจากปุ่ม = ตั้งใจชัดเจน → รับเสมอ แม้กำลังคุยค้างอยู่ใน flow อื่น หรือบอทพักอยู่ (ADMIN_MODE)
+        if (msgLower.equals(ICLOUD_BUTTON_TEXT)) {
+            return startFlow(ICLOUD_SERVICE, lineUserId, userState, trimmedMessage);
         }
 
         if ("ADMIN_MODE".equals(userState.getCurrentState()) || "ADMIN_PHOTO_CHECK".equals(userState.getCurrentState())) {
@@ -115,37 +121,12 @@ public class ChatFlowManager {
             return IphoneModelPolicy.UNSUPPORTED_BELOW_IPHONE_13_MESSAGE;
         }
 
-        // 🔒 สนใจจำนำ iCloud → ส่งต่อให้แอดมินรับช่วงต่อทันที (ไม่มี flow อัตโนมัติ)
-        // ต้องเช็คก่อน isInterest เพราะข้อความมีคำว่า "สนใจ" ซึ่งจะไปเข้าเงื่อนไขผ่อนบอลลูนโดยไม่ตั้งใจ
-        // • กดจากปุ่มการ์ด = ตั้งใจชัดเจน → รับเสมอ แม้กำลังคุยค้างอยู่ใน flow บอลลูน
-        // • พิมพ์คำว่า "จำนำ" เอง → รับเฉพาะตอนไม่ได้อยู่กลาง flow เพราะ STEP_8 ถามว่า
-        //   "ติดผ่อน/ติด iCloud ร้านอื่นไหม" ลูกค้าตอบ "ไม่ได้จำนำที่ไหนครับ" = คำตอบของ flow
-        boolean isIcloudButtonTap = msgLower.equals("สนใจจำนำ icloud");
-        if (isIcloudButtonTap || (isIcloudPawnRequest(msgLower) && !isFlowInProgress)) {
-            userState.setPreviousState(userState.getCurrentState());
-            userState.setCurrentState("ADMIN_MODE");
-            userState.setServiceName(ICLOUD_SERVICE);
-            userState.setLastUserMessage(userMessage);
-            userStateRepository.save(userState);
-
-            lineMessageService.sendEmergencyCard(
-                    ADMIN_GROUP_ID,
-                    ICLOUD_SERVICE,
-                    "icloud",
-                    lineProfileService.getDisplayName(lineUserId),
-                    lineUserId,
-                    "ลูกค้าสนใจบริการจำนำ iCloud 🔒 รบกวนแอดมินรับช่วงต่อครับ"
-            );
-
-            // ข้อความกระชับ + รู้เวลาทำการเหมือนฝั่งบอลลูน (getWaitMessage)
-            // ในเวลาทำการ → บอกรอสักครู่, นอกเวลา → บอกชัดว่าพรุ่งนี้เช้าแอดมินมาดูแลคิวแรก
-            String icloudWaitMessage = "รับทราบครับ 🙏 บริการ **จำนำ iCloud** 🔒 เดี๋ยวแอดมินเข้ามาดูแลต่อให้เลยนะครับ";
-            if (isBusinessHours()) {
-                icloudWaitMessage += " รบกวนรอสักครู่นะครับ ⏳";
-            } else {
-                icloudWaitMessage += "\n\nแต่ตอนนี้นอกเวลาทำการแล้ว (เปิด 08:30 - 19:00 น.) พรุ่งนี้เช้าเวลา 08:30 น. แอดมินจะรีบเข้ามาดูแลให้เป็นคิวแรกเลยนะครับ 🙏💤";
-            }
-            return icloudWaitMessage;
+        // 🔒 ลูกค้าพิมพ์ขอ "จำนำ" เอง → เริ่ม flow คัดกรองจำนำ iCloud (ไม่ส่งการ์ดแจ้งแอดมิน แอดมินดูแชทเอง)
+        // ต้องเช็คก่อน isInterest เพราะ "สนใจจำนำ" มีคำว่า "สนใจ" ซึ่งจะไปเข้าเงื่อนไขผ่อนบอลลูนโดยไม่ตั้งใจ
+        // รับเฉพาะตอนไม่ได้อยู่กลาง flow เพราะ STEP_8 ถามว่า "ติดผ่อน/ติด iCloud ร้านอื่นไหม"
+        // ลูกค้าตอบ "ไม่ได้จำนำที่ไหนครับ" = คำตอบของ flow ไม่ใช่การขอเปลี่ยนบริการ
+        if (isIcloudPawnRequest(msgLower) && !isFlowInProgress) {
+            return startFlow(ICLOUD_SERVICE, lineUserId, userState, trimmedMessage);
         }
 
         boolean isInterest = msgLower.matches(".*(ผ่อน|ดาวน์|ราคา|สนใจ|บอลลูน|รับเครื่อง|เริ่ม).*");
@@ -153,11 +134,11 @@ public class ChatFlowManager {
 
         // 🎈 ลูกค้าแสดงความสนใจ และยังไม่ได้คุยค้างอยู่กลาง flow → เริ่ม flow ผ่อนบอลลูนให้เลย
         // ⚠️ เดิมเงื่อนไขคือ currentState == null เท่านั้น ทำให้ "ลูกค้าเก่าที่มี state ค้าง"
-        //    (เช่น REJECTED, state ที่ serviceName หาย, หรือ serviceName เป็น "จำนำ iCloud"
-        //    ซึ่งไม่มี handler รองรับ) กลับเข้า flow ไม่ได้อีกเลย — ทุกข้อความจะร่วงไปให้ AI ตอบ
+        //    (เช่น REJECTED หรือ state ที่ serviceName หาย) กลับเข้า flow ไม่ได้อีกเลย
+        //    — ทุกข้อความจะร่วงไปให้ AI ตอบ
         //    = อาการ "บอทตอบไม่เข้า flow" (ตอบเองเรื่อยๆ ไม่ถามความจุ/จังหวัด/อายุ)
         if (isInterest && !isReject && !isFlowInProgress) {
-            return startBalloonFlow(lineUserId, userState, trimmedMessage);
+            return startFlow(BALLOON_SERVICE, lineUserId, userState, trimmedMessage);
         }
 
         // 🩹 กู้ state กำพร้า: currentState ค้างอยู่ที่ STEP_* แต่ serviceName ว่าง/ไม่มี handler รองรับ
@@ -218,13 +199,13 @@ public class ChatFlowManager {
     }
 
     // ==========================================
-    // 🛠️ Helper Method: เริ่ม flow ผ่อนบอลลูนใหม่ตั้งแต่ต้น
+    // 🛠️ Helper Method: เริ่ม flow ของบริการที่เลือกใหม่ตั้งแต่ต้น (ผ่อนบอลลูน / จำนำ iCloud)
     // (ใช้ร่วมกันทั้งปุ่มการ์ดต้อนรับ และกรณีลูกค้าพิมพ์แสดงความสนใจเอง)
     // ==========================================
-    private String startBalloonFlow(String lineUserId, UserState userState, String userMessage) {
+    private String startFlow(String serviceName, String lineUserId, UserState userState, String userMessage) {
         chatHistoryRepository.deleteByLineUserId(lineUserId); // ล้างความจำ AI กันตอบทับ flow
         userState.setCurrentState("STEP_1_INFO");
-        userState.setServiceName(BALLOON_SERVICE);
+        userState.setServiceName(serviceName);
         userState.setPreviousState(null);
         userState.setRetryCount(0);
         userState.setLastUserMessage(userMessage);
@@ -233,12 +214,12 @@ public class ChatFlowManager {
         userStateRepository.save(userState);
 
         for (ServiceFlowHandler handler : flowHandlers) {
-            if (handler.supports(BALLOON_SERVICE)) {
+            if (handler.supports(serviceName)) {
                 return handler.processMessage(userState, userMessage);
             }
         }
 
-        log.error("❌ ไม่พบ ServiceFlowHandler ของบริการ {} — ลูกค้าจะไม่ได้รับคำตอบ", BALLOON_SERVICE);
+        log.error("❌ ไม่พบ ServiceFlowHandler ของบริการ {} — ลูกค้าจะไม่ได้รับคำตอบ", serviceName);
         return null;
     }
 

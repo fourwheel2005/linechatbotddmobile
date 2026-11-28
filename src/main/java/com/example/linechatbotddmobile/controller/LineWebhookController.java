@@ -89,7 +89,8 @@ public class LineWebhookController {
     // ตั้งใจแยกจากกลุ่มของ flow — ดูรายละเอียดที่ AdminGroup
     private final String PANIC_ADMIN_GROUP_ID = AdminGroup.PANIC_GROUP_ID;
 
-    // บริการเดียวที่มี flow อัตโนมัติ — ใช้เติมกลับตอนแอดมินคืนบอทให้ลูกค้า
+    // บริการตั้งต้น — ใช้เติมกลับตอนแอดมินคืนบอทให้ลูกค้าที่ serviceName หาย
+    // (ลูกค้าจำนำ iCloud มี serviceName ติดอยู่เสมอ จึงกลับเข้า flow จำนำ iCloud ของตัวเองได้ถูก)
     private static final String BALLOON_SERVICE = "ผ่อนบอลลูน";
 
     // ==========================================
