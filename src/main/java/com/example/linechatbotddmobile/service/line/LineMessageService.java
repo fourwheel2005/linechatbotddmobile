@@ -190,17 +190,18 @@ public class LineMessageService {
         trySendTextMessage(toUserId, text);
     }
 
+    /** @return true เฉพาะเมื่อ LINE ตอบรับ push จริง (เดิมคืน true ทันทีโดยไม่รอผล = ส่งไม่ผ่านก็ไม่รู้) */
     public boolean trySendTextMessage(String toUserId, String text) {
-        try {
-            messagingApiClient.pushMessage(
-                    UUID.randomUUID(),
-                    new PushMessageRequest(toUserId, List.of(new TextMessage(text)), false, null)
-            );
-            return true;
-        } catch (Exception e) {
-            log.error("❌ ล้มเหลวในการส่งข้อความหา {}: ", toUserId, e);
-            return false;
-        }
+        return pushAndWait(toUserId, List.of(new TextMessage(text)), "ข้อความ");
+    }
+
+    /** ส่งข้อความหลายบับเบิลใน push เดียว (สูงสุด 5) — @return true เฉพาะเมื่อ LINE ตอบรับจริง */
+    public boolean trySendTextMessages(String toUserId, List<String> texts) {
+        List<Message> messages = texts.stream()
+                .limit(5)
+                .map(text -> (Message) new TextMessage(text))
+                .toList();
+        return pushAndWait(toUserId, messages, "ข้อความ " + messages.size() + " บับเบิล");
     }
 
     public void replyText(String replyToken, String text) {
@@ -215,14 +216,7 @@ public class LineMessageService {
     private static final long LINE_PUSH_TIMEOUT_SEC = 5L;
 
     public void sendImage(String to, String imageUrl) {
-        try {
-            ImageMessage imageMessage = new ImageMessage(URI.create(imageUrl), URI.create(imageUrl));
-            PushMessageRequest pushMessageRequest = new PushMessageRequest(to, List.of(imageMessage), false, null);
-            messagingApiClient.pushMessage(UUID.randomUUID(), pushMessageRequest)
-                    .get(LINE_PUSH_TIMEOUT_SEC, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            log.error("❌ เกิดข้อผิดพลาดในการส่งรูปภาพถึง: {}", to, e);
-        }
+        pushAndWait(to, List.of(new ImageMessage(URI.create(imageUrl), URI.create(imageUrl))), "รูปภาพ");
     }
 
     /**
@@ -231,17 +225,11 @@ public class LineMessageService {
      */
     public void sendImages(String to, List<String> imageUrls) {
         if (imageUrls == null || imageUrls.isEmpty()) return;
-        try {
-            List<Message> messages = imageUrls.stream()
-                    .limit(5)
-                    .map(url -> (Message) new ImageMessage(URI.create(url), URI.create(url)))
-                    .toList();
-            PushMessageRequest pushMessageRequest = new PushMessageRequest(to, messages, false, null);
-            messagingApiClient.pushMessage(UUID.randomUUID(), pushMessageRequest)
-                    .get(LINE_PUSH_TIMEOUT_SEC, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            log.error("❌ เกิดข้อผิดพลาดในการส่งรูปภาพหลายรูปถึง: {}", to, e);
-        }
+        List<Message> messages = imageUrls.stream()
+                .limit(5)
+                .map(url -> (Message) new ImageMessage(URI.create(url), URI.create(url)))
+                .toList();
+        pushAndWait(to, messages, "รูปภาพ " + messages.size() + " รูป");
     }
 
     /**
@@ -252,19 +240,33 @@ public class LineMessageService {
      * @return true ถ้าส่งสำเร็จ — ถ้า false ผู้เรียกควรตอบข้อความทาง reply แทน ลูกค้าจะได้ไม่เงียบ
      */
     public boolean trySendTextWithImages(String to, String text, List<String> imageUrls) {
+        List<Message> messages = new java.util.ArrayList<>();
+        messages.add(new TextMessage(text));
+        imageUrls.stream()
+                .limit(4) // รวมข้อความแล้วไม่เกิน 5 message ต่อ push
+                .map(url -> (Message) new ImageMessage(URI.create(url), URI.create(url)))
+                .forEach(messages::add);
+        return pushAndWait(to, messages, "ข้อความพร้อมรูป");
+    }
+
+    /**
+     * 🚚 push แล้ว "รอผลจาก LINE" ทุกครั้ง — ถ้า LINE ไม่รับ จะ log สาเหตุจริงที่ LINE ตอบกลับมา
+     * (เช่น HTTP 429 You have reached your monthly limit. = โควตาข้อความ push ของเดือนหมด)
+     *
+     * ⚠️ เดิมหลายจุด push แบบไม่รอผล → LINE ปฏิเสธก็ไม่มีใครรู้ ไม่มีแม้แต่บรรทัดเดียวใน log
+     *    (อาการ "การ์ดแอดมินไม่ขึ้น / บอทไม่ส่งราคา" แต่ log เงียบ)
+     */
+    private boolean pushAndWait(String to, List<Message> messages, String what) {
         try {
-            List<Message> messages = new java.util.ArrayList<>();
-            messages.add(new TextMessage(text));
-            imageUrls.stream()
-                    .limit(4) // รวมข้อความแล้วไม่เกิน 5 message ต่อ push
-                    .map(url -> (Message) new ImageMessage(URI.create(url), URI.create(url)))
-                    .forEach(messages::add);
-            PushMessageRequest pushMessageRequest = new PushMessageRequest(to, messages, false, null);
-            messagingApiClient.pushMessage(UUID.randomUUID(), pushMessageRequest)
+            messagingApiClient.pushMessage(UUID.randomUUID(), new PushMessageRequest(to, messages, false, null))
                     .get(LINE_PUSH_TIMEOUT_SEC, TimeUnit.SECONDS);
             return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.error("❌ LINE push [{}] ถึง {} ถูกขัดจังหวะ", what, to);
+            return false;
         } catch (Exception e) {
-            log.error("❌ เกิดข้อผิดพลาดในการส่งข้อความพร้อมรูปถึง: {}", to, e);
+            log.error("❌ LINE ไม่รับ push [{}] ถึง {} → {}", what, to, LineApiErrors.describe(e));
             return false;
         }
     }
@@ -273,18 +275,16 @@ public class LineMessageService {
     // Private Helper Methods
     // =========================================================
 
+    /**
+     * ส่งการ์ด Flex แล้วรอผล — LINE ไม่รับ (เช่นโควตาหมด / การ์ดผิดรูปแบบ) จะโยน exception
+     * ให้ผู้เรียกส่งข้อความสำรองแทน และมีบรรทัด log บอกสาเหตุเสมอ
+     */
     private void executePushMessage(String groupId, String altText, String jsonPayload) throws Exception {
         FlexContainer flexContainer = objectMapper.readValue(jsonPayload, FlexContainer.class);
         FlexMessage flexMessage = new FlexMessage(altText, flexContainer);
-
-        PushMessageRequest request = new PushMessageRequest(
-                groupId,
-                List.of(flexMessage),
-                false,
-                null
-        );
-
-        messagingApiClient.pushMessage(UUID.randomUUID(), request);
+        if (!pushAndWait(groupId, List.of(flexMessage), "การ์ด: " + altText)) {
+            throw new IllegalStateException("LINE ไม่รับการ์ด: " + altText);
+        }
     }
 
     /**

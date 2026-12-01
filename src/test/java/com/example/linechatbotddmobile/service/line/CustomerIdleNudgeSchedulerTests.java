@@ -131,6 +131,24 @@ class CustomerIdleNudgeSchedulerTests {
     }
 
     @Test
+    void firstFailedPushStopsTheRunInsteadOfHammeringEveryCustomer() {
+        when(messageService.trySendTextMessage(anyString(), anyString())).thenReturn(false);
+        UserState first = customer("STEP_4_AGE", minutesAgo(21));
+        UserState second = customer("STEP_4_AGE", minutesAgo(22));
+        second.setLineUserId("U-idle-nudge-2");
+        when(repository.findDueIdleNudges(any(), any(), any())).thenReturn(List.of(first, second));
+        when(repository.findByLineUserId(USER_ID)).thenReturn(Optional.of(first));
+        when(repository.findByLineUserId("U-idle-nudge-2")).thenReturn(Optional.of(second));
+
+        scheduler.sendIdleNudgeToSilentCustomers();
+
+        verify(messageService).trySendTextMessage(USER_ID, CustomerIdleNudgeScheduler.IDLE_NUDGE_MESSAGE);
+        verify(messageService, never()).trySendTextMessage(Mockito.eq("U-idle-nudge-2"), anyString());
+        assertThat(first.getIdleNudgeSent()).isFalse();
+        assertThat(second.getIdleNudgeSent()).isFalse();
+    }
+
+    @Test
     void queryAsksForTheTwentyMinuteWindowAndExcludesAdminStates() {
         when(repository.findDueIdleNudges(any(), any(), any())).thenReturn(List.of());
         LocalDateTime before = LocalDateTime.now(BANGKOK);

@@ -28,6 +28,7 @@ class LineWebhookControllerPostbackTests {
     private UserStateRepository repository;
     private UserStateService userStateService;
     private ChatFlowManager chatFlowManager;
+    private LineMessageService lineMessageService;
     private LineWebhookController controller;
 
     @BeforeEach
@@ -35,11 +36,12 @@ class LineWebhookControllerPostbackTests {
         repository = Mockito.mock(UserStateRepository.class);
         userStateService = Mockito.mock(UserStateService.class);
         chatFlowManager = Mockito.mock(ChatFlowManager.class);
+        lineMessageService = Mockito.mock(LineMessageService.class);
         controller = new LineWebhookController(
                 chatFlowManager,
                 Mockito.mock(MessagingApiClient.class),
                 repository,
-                Mockito.mock(LineMessageService.class),
+                lineMessageService,
                 Mockito.mock(LineProfileService.class),
                 Mockito.mock(WebhookIdempotencyService.class),
                 userStateService,
@@ -220,6 +222,46 @@ class LineWebhookControllerPostbackTests {
         controller.processPostbackAction("approve", "icloud", USER_ID, "ลูกค้าทดสอบ"); // การ์ดเก่า → ไม่ทำอะไร
 
         verify(repository, never()).touchLastInteraction(anyString(), any());
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // 📮 ส่งข้อความหาลูกค้าหลังแอดมินกดปุ่ม — push ไม่ผ่าน (เช่นโควตาหมด) ต้องบอกแอดมิน
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void deliveredCustomerMessageLeavesTheAdminReplyAsIs() {
+        when(lineMessageService.trySendTextMessages(Mockito.eq(USER_ID), any())).thenReturn(true);
+
+        String adminReply = controller.notifyCustomerThenBuildAdminReply(USER_ID,
+                new LineWebhookController.PostbackResult("✅ อนุมัติแล้ว", "ราคา 6 เดือน งวดละ 1,190 บ."));
+
+        assertThat(adminReply).isEqualTo("✅ อนุมัติแล้ว");
+        verify(lineMessageService).trySendTextMessages(USER_ID, java.util.List.of("ราคา 6 เดือน งวดละ 1,190 บ."));
+    }
+
+    @Test
+    void failedCustomerPushTellsTheAdminAndHandsThemTheMessageToSend() {
+        when(lineMessageService.trySendTextMessages(Mockito.eq(USER_ID), any())).thenReturn(false);
+
+        String adminReply = controller.notifyCustomerThenBuildAdminReply(USER_ID,
+                new LineWebhookController.PostbackResult("✅ อนุมัติแล้ว",
+                        com.example.linechatbotddmobile.util.ChatReply.bubbles("ยินดีด้วยครับ", "ราคา 6 เดือน งวดละ 1,190 บ.")));
+
+        assertThat(adminReply)
+                .startsWith("✅ อนุมัติแล้ว")
+                .contains("ส่งข้อความหาลูกค้าไม่สำเร็จ")
+                .contains("โควตาข้อความ push")
+                .endsWith("ยินดีด้วยครับ\n\nราคา 6 เดือน งวดละ 1,190 บ.")
+                .doesNotContain("BUBBLE_BREAK");
+    }
+
+    @Test
+    void nothingToSendMeansNoPush() {
+        String adminReply = controller.notifyCustomerThenBuildAdminReply(USER_ID,
+                new LineWebhookController.PostbackResult("⚠️ ไม่ได้ทำอะไร", null));
+
+        assertThat(adminReply).isEqualTo("⚠️ ไม่ได้ทำอะไร");
+        verify(lineMessageService, never()).trySendTextMessages(anyString(), any());
     }
 
     private static UserState state(String currentState, String previousState, String serviceName) {

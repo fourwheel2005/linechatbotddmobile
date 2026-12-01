@@ -5,11 +5,11 @@ import com.example.linechatbotddmobile.entity.UserState;
 import com.example.linechatbotddmobile.repository.UserStateRepository;
 import com.example.linechatbotddmobile.service.line.ChatFlowManager; // ปรับให้ตรง
 import com.example.linechatbotddmobile.service.line.UserConversationLockService;
+import com.example.linechatbotddmobile.service.line.LineApiErrors;
 import com.example.linechatbotddmobile.service.line.UserStateService;
 import com.example.linechatbotddmobile.util.ChatReply;
 import com.linecorp.bot.messaging.client.MessagingApiClient;
 import com.linecorp.bot.messaging.model.Message;
-import com.linecorp.bot.messaging.model.PushMessageRequest;
 import com.linecorp.bot.messaging.model.ReplyMessageRequest;
 import com.linecorp.bot.messaging.model.TextMessage;
 import com.linecorp.bot.spring.boot.handler.annotation.EventMapping;
@@ -99,6 +99,12 @@ public class LineWebhookController {
     private static final java.util.Set<String> APPROVE_ACTIONS = java.util.Set.of("approve", "approve_doc", "approve_credit");
     private static final java.util.Set<String> REJECT_ACTIONS = java.util.Set.of("reject", "reject_credit");
 
+    // ต่อท้ายข้อความตอบแอดมินในกลุ่ม เมื่อ push หาลูกค้าไม่ผ่าน (มักเป็นเพราะโควตาข้อความ push ของเดือนหมด)
+    // แนบข้อความที่บอทตั้งใจส่งไว้ให้ แอดมินคัดลอกไปส่งเองได้ทันที (เช่นตารางราคาผ่อน)
+    static final String CUSTOMER_PUSH_FAILED_NOTICE =
+            "\n\n⚠️ แต่ส่งข้อความหาลูกค้าไม่สำเร็จ (LINE ไม่รับ — มักเป็นเพราะโควตาข้อความ push ของเดือนหมด)"
+                    + "\nรบกวนแอดมินส่งข้อความนี้ให้ลูกค้าเองนะครับ 👇\n\n";
+
     private static final String PHOTO_REJECTED_CUSTOMER_MESSAGE =
             "ต้องขออภัยด้วยนะครับ 🙏 จากการตรวจสอบรูปภาพ สภาพเครื่องยังไม่ตรงตามเงื่อนไขการรับเครื่องของทางร้านครับ หากมีข้อสงสัยสอบถามแอดมินเพิ่มเติมได้เลยครับ";
 
@@ -160,7 +166,7 @@ public class LineWebhookController {
             if (event.message() instanceof TextMessageContent txtMsg && txtMsg.text().trim().equalsIgnoreCase("/groupid")) {
                 String groupId = groupSource.groupId();
                 log.info("🎯 มีการเรียกดู Group ID: {}", groupId);
-                messagingApiClient.replyMessage(new ReplyMessageRequest(
+                reply(new ReplyMessageRequest(
                         replyToken, List.of(new TextMessage("Group ID ของกลุ่มนี้คือ:\n" + groupId)), false
                 ));
             } else {
@@ -204,7 +210,7 @@ public class LineWebhookController {
                         String responseText = chatFlowManager.handleTextMessage(lineUserId, "[รูปภาพ]");
 
                         if (responseText != null && !responseText.isEmpty()) {
-                            messagingApiClient.replyMessage(new ReplyMessageRequest(
+                            reply(new ReplyMessageRequest(
                                     replyToken, toTextMessages(responseText), false
                             ));
                         }
@@ -220,7 +226,7 @@ public class LineWebhookController {
         // ==========================================
         else if (event.message() instanceof StickerMessageContent) {
             log.info("🛡️ ลูกค้าส่งสติกเกอร์ -> แจ้งเตือนให้พิมพ์ข้อความ");
-            messagingApiClient.replyMessage(new ReplyMessageRequest(
+            reply(new ReplyMessageRequest(
                     replyToken,
                     List.of(new TextMessage("น้องทันใจยังไม่เข้าใจความหมายของสติกเกอร์ครับ 😅 รบกวนลูกค้าพิมพ์เป็นข้อความแจ้งน้องอีกครั้งนะครับ 🙏")),
                     false
@@ -231,7 +237,7 @@ public class LineWebhookController {
         // ==========================================
         else if (event.message() instanceof AudioMessageContent || event.message() instanceof VideoMessageContent) {
             log.info("🛡️ ลูกค้าส่งเสียงหรือวิดีโอ -> แจ้งเตือนให้พิมพ์ข้อความ/รูป");
-            messagingApiClient.replyMessage(new ReplyMessageRequest(
+            reply(new ReplyMessageRequest(
                     replyToken,
                     List.of(new TextMessage("ขออภัยด้วยครับ 😅 น้องทันใจยังไม่สามารถฟังเสียงหรือดูวิดีโอได้ รบกวนลูกค้าพิมพ์ข้อความ หรือส่งเป็นรูปภาพนิ่งน้า 🙏")),
                     false
@@ -298,7 +304,7 @@ public class LineWebhookController {
             );
 
             // ตอบกลับลูกค้า
-            messagingApiClient.replyMessage(new ReplyMessageRequest(
+            reply(new ReplyMessageRequest(
                     replyToken, List.of(new TextMessage("รับทราบครับ 🙏 แอดมินรับเรื่องแล้ว รบกวนรอสักครู่นะครับ ⏳")), false
             ));
             return; // 🛑 จบการทำงาน ไม่ส่งเข้า Flow
@@ -308,13 +314,13 @@ public class LineWebhookController {
         try {
             String replyText = chatFlowManager.handleTextMessage(lineUserId, userMessage);
             if (replyText != null && !replyText.trim().isEmpty()) {
-                messagingApiClient.replyMessage(new ReplyMessageRequest(
+                reply(new ReplyMessageRequest(
                         replyToken, toTextMessages(replyText), false
                 ));
             }
         } catch (Exception e) {
             log.error("❌ เกิดข้อผิดพลาดในการประมวลผลข้อความ: ", e);
-            messagingApiClient.replyMessage(new ReplyMessageRequest(
+            reply(new ReplyMessageRequest(
                     replyToken, List.of(new TextMessage("ขออภัยครับ ระบบประมวลผลขัดข้องชั่วคราว รบกวนรอแอดมินสักครู่นะครับ 🛠️")), false
             ));
         }
@@ -332,11 +338,11 @@ public class LineWebhookController {
         // โยนข้อมูลที่อยู่ เข้าไปใน Flow เหมือนลูกค้าพิมพ์ตัวอักษรปกติ
         String replyText = chatFlowManager.handleTextMessage(lineUserId, combinedLocationText);
         if (replyText != null && !replyText.isEmpty()) {
-            messagingApiClient.replyMessage(new ReplyMessageRequest(
+            reply(new ReplyMessageRequest(
                     replyToken, toTextMessages(replyText), false
             ));
         } else {
-            messagingApiClient.replyMessage(new ReplyMessageRequest(
+            reply(new ReplyMessageRequest(
                     replyToken, List.of(new TextMessage("น้องทันใจได้รับพิกัดแล้วครับ 📍 รบกวนลูกค้าพิมพ์ยืนยัน 'ชื่อจังหวัด' ให้น้องทันใจอีกครั้งเพื่อความชัวร์นะครับ 😊")), false
             ));
         }
@@ -365,21 +371,30 @@ public class LineWebhookController {
             PostbackResult result = conversationLockService.callLocked(targetUserId,
                     () -> processPostbackAction(action, cardService, targetUserId, customerName));
 
-            // ตอบแอดมินในกลุ่ม
-            messagingApiClient.replyMessage(new ReplyMessageRequest(
-                    event.replyToken(), List.of(new TextMessage(result.adminReplyMessage())), false
-            ));
+            String adminReply = notifyCustomerThenBuildAdminReply(targetUserId, result);
 
-            // เด้งแจ้งลูกค้า
-            if (result.messageToCustomer() != null) {
-                messagingApiClient.pushMessage(null, new PushMessageRequest(
-                        targetUserId, toTextMessages(result.messageToCustomer()), false, (List<String>) null
-                ));
+            // ตอบแอดมินในกลุ่ม
+            if (adminReply != null && !adminReply.isBlank()) {
+                reply(new ReplyMessageRequest(event.replyToken(), List.of(new TextMessage(adminReply)), false));
             }
 
         } catch (Exception e) {
             log.error("❌ Error processing postback: ", e);
         }
+    }
+
+    /**
+     * เด้งแจ้งลูกค้า "ก่อน" แล้วค่อยสร้างข้อความตอบแอดมิน — จะได้บอกแอดมินได้ว่าส่งถึงลูกค้าจริงหรือไม่
+     * push หาลูกค้ากินโควตาข้อความ LINE OA ถ้าโควตาหมด LINE จะไม่รับ แต่ reply ตอบแอดมินยังส่งได้เสมอ
+     * → แนบข้อความที่ส่งไม่ถึงไว้ให้แอดมินคัดลอกไปส่งเอง (เช่นตารางราคาผ่อนหลังอนุมัติ)
+     */
+    String notifyCustomerThenBuildAdminReply(String targetUserId, PostbackResult result) {
+        String adminReply = result.adminReplyMessage();
+        if (result.messageToCustomer() == null) return adminReply;
+
+        List<String> customerBubbles = ChatReply.split(result.messageToCustomer());
+        if (lineMessageService.trySendTextMessages(targetUserId, customerBubbles)) return adminReply;
+        return adminReply + CUSTOMER_PUSH_FAILED_NOTICE + String.join("\n\n", customerBubbles);
     }
 
     PostbackResult processPostbackAction(String action, String targetUserId, String customerName) {
@@ -533,6 +548,18 @@ public class LineWebhookController {
             if (kv.length == 2) map.put(kv[0], kv[1]);
         }
         return map;
+    }
+
+    /**
+     * ตอบกลับผ่าน reply token แล้ว log ถ้า LINE ไม่รับ (เช่น reply token หมดอายุ) — เดิมไม่มีการตรวจผลเลย
+     * ไม่ block thread: reply ไม่กินโควตา และไม่มีอะไรต้องทำต่อถ้าส่งไม่ผ่าน นอกจากบันทึกไว้ใน log
+     */
+    private void reply(ReplyMessageRequest request) {
+        messagingApiClient.replyMessage(request).whenComplete((ignored, error) -> {
+            if (error != null) {
+                log.error("❌ LINE ไม่รับ reply → {}", LineApiErrors.describe(error));
+            }
+        });
     }
 
     /**

@@ -56,20 +56,28 @@ public class CustomerIdleNudgeScheduler {
         for (UserState candidate : userStateRepository.findDueIdleNudges(cutoff, oldest, PAUSED_STATES)) {
             String userId = candidate.getLineUserId();
             if (userId == null || userId.isBlank()) continue;
-            conversationLockService.runLocked(userId, () -> sendIfStillDue(userId, cutoff, oldest));
+            boolean pushFailed = conversationLockService.callLocked(userId, () -> sendIfStillDue(userId, cutoff, oldest));
+            if (pushFailed) {
+                // LINE ไม่รับ push (ส่วนใหญ่คือโควตาข้อความของเดือนหมด) → คนถัดไปก็ไม่ผ่านเหมือนกัน
+                // หยุดรอบนี้ไว้ก่อน ไม่ยิงซ้ำทุกคนทุกนาที รอบหน้า (1 นาที) ค่อยลองใหม่
+                log.warn("💛 หยุดส่งข้อความแอดมินโชครอบนี้ เพราะ LINE ไม่รับ push — จะลองใหม่รอบถัดไป");
+                return;
+            }
         }
     }
 
     /** เช็คซ้ำภายใต้ lock ของลูกค้า — ระหว่างรอคิว ลูกค้าอาจพิมพ์เข้ามา หรือแอดมินรับเคสไปแล้ว */
-    private void sendIfStillDue(String userId, LocalDateTime cutoff, LocalDateTime oldest) {
+    /** @return true ถ้า LINE ไม่รับ push (ไม่ mark ว่าส่งแล้ว รอบหน้าจะลองใหม่) */
+    private boolean sendIfStillDue(String userId, LocalDateTime cutoff, LocalDateTime oldest) {
         UserState current = userStateRepository.findByLineUserId(userId).orElse(null);
-        if (!isStillDue(current, cutoff, oldest)) return;
-        if (!lineMessageService.trySendTextMessage(userId, IDLE_NUDGE_MESSAGE)) return; // ส่งไม่สำเร็จ → รอบหน้าลองใหม่
+        if (!isStillDue(current, cutoff, oldest)) return false;
+        if (!lineMessageService.trySendTextMessage(userId, IDLE_NUDGE_MESSAGE)) return true;
 
         current.setIdleNudgeSent(true);
         userStateRepository.save(current);
         log.info("💛 ส่งข้อความแอดมินโชคหลังลูกค้าเงียบเกิน {} นาที: userId={}, state={}",
                 IDLE_THRESHOLD_MINUTES, userId, current.getCurrentState());
+        return false;
     }
 
     private boolean isStillDue(UserState state, LocalDateTime cutoff, LocalDateTime oldest) {
