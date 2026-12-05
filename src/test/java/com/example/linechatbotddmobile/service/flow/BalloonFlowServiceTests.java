@@ -96,6 +96,37 @@ class BalloonFlowServiceTests {
     }
 
     @Test
+    void shopOaKeepsItsOriginalGuideImages() {
+        when(aiScreeningService.interpret(any(), anyString())).thenReturn(AiScreeningService.ScreeningAnswer.NO);
+        service.processMessage(newUser("U-img", "STEP_8_DEVICE_PHOTOS"), "ไม่ติดผ่อนครับ");
+        verify(lineMessageService).sendImages("U-img", java.util.List.of(
+                "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/checkiphone.jpg",
+                "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/mirror-photo-guide.jpg"));
+
+        service.processMessage(newUser("U-img", "STEP_9_APPROVED_PHOTO"), "");
+        verify(lineMessageService).sendImage("U-img", "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/S__11976713.jpg");
+    }
+
+    @Test
+    void exchangeOaSendsItsOwnGuideImages() {
+        BalloonFlowService exchange = new BalloonFlowService(userStateRepository, lineMessageService, aiDataExtractorService,
+                aiScreeningService, lineProfileService,
+                com.example.linechatbotddmobile.config.BotProfile.of("exchange", "Cex", "", ""));
+        when(aiScreeningService.interpret(any(), anyString())).thenReturn(AiScreeningService.ScreeningAnswer.NO);
+
+        UserState user = newUser("U-ex", "STEP_8_DEVICE_PHOTOS");
+        exchange.processMessage(user, "ไม่ติดผ่อนครับ");
+        assertThat(user.getCurrentState()).isEqualTo("STEP_9_SETTINGS_PHOTO");
+        verify(lineMessageService).sendImages("U-ex", java.util.List.of(
+                "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/exchange/device-photo-7-angles.jpg",
+                "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/exchange/mirror-photo-guide.jpg"));
+
+        exchange.processMessage(newUser("U-ex", "STEP_9_APPROVED_PHOTO"), "");
+        verify(lineMessageService).sendImage("U-ex",
+                "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/exchange/spec-screenshot-guide.jpg");
+    }
+
+    @Test
     void panicKeywordEscalatesToAdminMode() {
         UserState user = newUser("U-panic", "STEP_2_CAPACITY");
 

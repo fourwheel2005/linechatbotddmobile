@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-12-05 — รูปคู่มือของ OA ไอโฟนแลกเงิน
+
+- ใหม่: `shopOaKeepsItsOriginalGuideImages` (ร้านทันใจส่ง 3 URL เดิมตรงตัว) · `exchangeOaSendsItsOwnGuideImages` (exchange ส่ง 3 URL ใหม่)
+- curl jsDelivr ทั้ง 3 URL ใหม่ = 200 image/jpeg ขนาดไบต์ตรงกับไฟล์ต้นฉบับใน Downloads · ดูภาพย่อยืนยันว่าชื่อไฟล์ตรงกับเนื้อหา
+- `./gradlew test` ผ่าน 181/181
+
+---
+
 ## 2026-12-05 — ชื่อบอทแยกตาม OA
 
 - ใหม่: `BalloonFlowServiceTests.greetingUsesTheBotNameOfEachOa` (ร้านทันใจ = น้องทันใจ · exchange = น้องดีดี)

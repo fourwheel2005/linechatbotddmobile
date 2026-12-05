@@ -50,16 +50,25 @@ public class BalloonFlowService implements ServiceFlowHandler {
     // ⚠️ ห้ามใช้ raw.githubusercontent.com เสิร์ฟรูปให้ LINE — GitHub rate-limit เป็น 429
     //    เมื่อโดนดึงถี่ ๆ → รูปที่ LINE ยังไม่เคย cache จะขึ้นกากบาท X (โดยเฉพาะ step ที่ส่ง 2 รูปพร้อมกัน)
     //    ใช้ jsDelivr CDN (ดึงจากรีโปเดิม ไฟล์อยู่ที่เดิม) ซึ่งออกแบบมาให้ hotlink และไม่ rate-limit
-    private static final String DEVICE_PHOTO_EXAMPLE_IMAGE_URL =
+    static final String DEVICE_PHOTO_EXAMPLE_IMAGE_URL =
             "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/checkiphone.jpg";
 
     // 🪞 คู่มือ "วิธีถ่ายรูปเครื่องหน้ากระจก" (สำหรับลูกค้าที่มีมือถือเครื่องเดียว)
-    private static final String MIRROR_PHOTO_GUIDE_IMAGE_URL =
+    static final String MIRROR_PHOTO_GUIDE_IMAGE_URL =
             "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/mirror-photo-guide.jpg";
 
     // ⚙️ คู่มือ "วิธีแคปสเปคเครื่อง" (การตั้งค่า > ทั่วไป > เกี่ยวกับ) ส่งคู่กับคำถามใน STEP_9_APPROVED_PHOTO
-    private static final String SPEC_SCREENSHOT_GUIDE_IMAGE_URL =
+    static final String SPEC_SCREENSHOT_GUIDE_IMAGE_URL =
             "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/S__11976713.jpg";
+
+    // 📱 OA ไอโฟนแลกเงิน (BOT_PROFILE=exchange) ใช้รูปคู่มือชุดของตัวเอง — ร้านทันใจใช้ 3 รูปข้างบนเหมือนเดิม
+    //    ไฟล์อยู่ในรีโป fourwheel2005/image โฟลเดอร์ exchange/
+    static final String EXCHANGE_DEVICE_PHOTO_EXAMPLE_IMAGE_URL =
+            "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/exchange/device-photo-7-angles.jpg";
+    static final String EXCHANGE_MIRROR_PHOTO_GUIDE_IMAGE_URL =
+            "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/exchange/mirror-photo-guide.jpg";
+    static final String EXCHANGE_SPEC_SCREENSHOT_GUIDE_IMAGE_URL =
+            "https://cdn.jsdelivr.net/gh/fourwheel2005/image@main/exchange/spec-screenshot-guide.jpg";
 
     // 📅 งวดผ่อนทั้งหมดที่ทางร้านเปิดให้ เรียงจากสั้นไปยาว
     //    ใช้เป็น "หัวตาราง" ของ price() — ค่าที่ส่งเข้ามาจะไล่ตามลำดับนี้ซ้ายไปขวาเหมือนอ่านตารางราคา
@@ -310,8 +319,8 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 userState.setCurrentState("STEP_9_SETTINGS_PHOTO");
                 // ส่งรูปตัวอย่างรอบเครื่อง + คู่มือถ่ายผ่านกระจกเงา "คู่กัน" ในข้อความเดียว
                 lineMessageService.sendImages(userId, List.of(
-                        DEVICE_PHOTO_EXAMPLE_IMAGE_URL,
-                        MIRROR_PHOTO_GUIDE_IMAGE_URL
+                        botProfile.isExchange() ? EXCHANGE_DEVICE_PHOTO_EXAMPLE_IMAGE_URL : DEVICE_PHOTO_EXAMPLE_IMAGE_URL,
+                        botProfile.isExchange() ? EXCHANGE_MIRROR_PHOTO_GUIDE_IMAGE_URL : MIRROR_PHOTO_GUIDE_IMAGE_URL
                 ));
                 responseMessage = "ผ่านการตรวจสอบเบื้องต้นเรียบร้อยครับ 🎉✅\n\n" +
                         "เพื่อให้แอดมินประเมินสภาพภายนอกได้ชัดเจน รบกวนลูกค้า:\n" +
@@ -356,7 +365,8 @@ public class BalloonFlowService implements ServiceFlowHandler {
             case "STEP_9_APPROVED_PHOTO": // แอดมินกดผ่านรูปภาพ
                 userState.setCurrentState("STEP_10_NAME");
 
-                lineMessageService.sendImage(userId, SPEC_SCREENSHOT_GUIDE_IMAGE_URL);
+                lineMessageService.sendImage(userId,
+                        botProfile.isExchange() ? EXCHANGE_SPEC_SCREENSHOT_GUIDE_IMAGE_URL : SPEC_SCREENSHOT_GUIDE_IMAGE_URL);
 
                 responseMessage = "แอดมินตรวจสอบรูปรอบเครื่องผ่านเรียบร้อยครับ สวยมากครับ! ✨\n\n" +
                         "ถัดไป รบกวนลูกค้า **แคปหน้าจอ 'การตั้งค่า > ทั่วไป > เกี่ยวกับ'**\n" +
