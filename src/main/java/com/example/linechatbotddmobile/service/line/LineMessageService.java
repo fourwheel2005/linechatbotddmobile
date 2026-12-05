@@ -55,6 +55,14 @@ public class LineMessageService {
 
     private String welcomeCardJsonCache;
 
+    // 📱 ปุ่ม "ผ่อนบอลลูน" บนการ์ดต้อนรับ — ร้านสั่งปิดไว้ระหว่างปรับปรุงบอลลูน (เหลือแต่ปุ่มจำนำ iCloud)
+    // ปิดแค่ "ปุ่ม" เท่านั้น: ลูกค้าพิมพ์ "สนใจผ่อน" หรือกดปุ่มบนการ์ดเก่ายังเข้า flow บอลลูนได้ตามปกติ
+    // เปิดคืน: ตั้ง WELCOME_BALLOON_BUTTON_ENABLED=true แล้ว restart (ไม่ต้องแก้ JSON)
+    @Value("${app.welcome-card.balloon-button-enabled:false}")
+    private boolean welcomeBalloonButtonEnabled;
+
+    static final String BALLOON_BUTTON_TEXT = "สนใจผ่อนบอลลูน";
+
     // ตัวแปรสำหรับเก็บ Cache
     private String adminCardJsonCache;
     private String emergencyCardJsonCache;
@@ -65,13 +73,34 @@ public class LineMessageService {
             adminCardJsonCache = readResource(adminApprovalCardTemplate);
             emergencyCardJsonCache = readResource(emergencyCardTemplate);
             successCardJsonCache = readResource(successCardTemplate);
-            welcomeCardJsonCache = readResource(welcomeCardTemplate);
+            welcomeCardJsonCache = welcomeBalloonButtonEnabled
+                    ? readResource(welcomeCardTemplate)
+                    : withoutBalloonButton(readResource(welcomeCardTemplate));
             icloudPhotoCheckCardJsonCache = readResource(icloudPhotoCheckCardTemplate);
 
             log.info("✅ โหลด Flex Message Templates เข้าหน่วยความจำสำเร็จ");
         } catch (Exception e) {
             log.error("❌ ไม่สามารถโหลด Flex Message Templates ได้: ", e);
         }
+    }
+
+    /** ตัดปุ่มที่ส่งข้อความ "สนใจผ่อนบอลลูน" ออกจาก footer ของการ์ดต้อนรับ (ปุ่มอื่นคงเดิม) */
+    String withoutBalloonButton(String welcomeCardJson) throws java.io.IOException {
+        com.fasterxml.jackson.databind.JsonNode card = objectMapper.readTree(welcomeCardJson);
+        com.fasterxml.jackson.databind.JsonNode buttons = card.path("footer").path("contents");
+        if (!(buttons instanceof com.fasterxml.jackson.databind.node.ArrayNode buttonArray)) {
+            log.warn("⚠️ การ์ดต้อนรับไม่มี footer.contents — ไม่ได้ตัดปุ่มผ่อนบอลลูน");
+            return welcomeCardJson;
+        }
+        boolean removed = false;
+        for (int i = buttonArray.size() - 1; i >= 0; i--) {
+            if (BALLOON_BUTTON_TEXT.equals(buttonArray.get(i).path("action").path("text").asText())) {
+                buttonArray.remove(i);
+                removed = true;
+            }
+        }
+        if (!removed) log.warn("⚠️ ไม่พบปุ่ม '{}' ในการ์ดต้อนรับ — ไม่ได้ตัดอะไร", BALLOON_BUTTON_TEXT);
+        return objectMapper.writeValueAsString(card);
     }
 
     private String readResource(Resource resource) throws java.io.IOException {
@@ -160,7 +189,9 @@ public class LineMessageService {
             // Fallback ถ้าการ์ดส่งไม่ได้ ให้ส่งเป็นข้อความธรรมดาแทน (ชี้ทางไป 2 บริการเหมือนบนการ์ด)
             sendTextMessage(toUserId, "สวัสดีครับคุณลูกค้า 🙏✨\n" +
                     "ยินดีต้อนรับสู่ ร้านทันใจ ผ่อนง่ายใช้แค่บัตรประชาชนใบเดียว\n\n" +
-                    "ลูกค้าสามารถพิมพ์คำว่า 'สนใจผ่อนบอลลูน' หรือ 'จำนำ iCloud' ส่งมาได้เลยนะครับ 👇");
+                    (welcomeBalloonButtonEnabled
+                            ? "ลูกค้าสามารถพิมพ์คำว่า 'สนใจผ่อนบอลลูน' หรือ 'จำนำ iCloud' ส่งมาได้เลยนะครับ 👇"
+                            : "ลูกค้าสามารถพิมพ์คำว่า 'จำนำ iCloud' ส่งมาได้เลยนะครับ 👇"));
         }
     }
 

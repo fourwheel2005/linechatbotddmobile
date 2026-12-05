@@ -105,6 +105,58 @@ class LineMessageServicePushTests {
         assertThat(card.altText()).contains("ลูกค้ายืนยันจำนวนงวดแล้ว").contains("ทดสอบ");
     }
 
+    // ══════════════════════════════════════════════════════════
+    // การ์ดต้อนรับ — ปุ่มผ่อนบอลลูนปิดไว้ระหว่างปรับปรุง (เหลือแต่จำนำ iCloud)
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void welcomeCardShowsOnlyTheIcloudButtonWhileBalloonIsClosed() throws Exception {
+        lineAccepts();
+
+        service.sendWelcomeCard("U1");
+
+        String json = pushedFlexJson();
+        com.fasterxml.jackson.databind.JsonNode buttons = new ObjectMapper().readTree(json).at("/footer/contents");
+        assertThat(buttons).hasSize(1);
+        assertThat(buttons.get(0).at("/action/label").asText()).isEqualTo("🔒 จำนำ iCloud");
+        assertThat(buttons.get(0).at("/action/text").asText()).isEqualTo("สนใจจำนำ iCloud");
+        assertThat(json).doesNotContain("ผ่อนบอลลูน");
+    }
+
+    @Test
+    void welcomeCardGetsTheBalloonButtonBackWhenTheSwitchIsOn() throws Exception {
+        ReflectionTestUtils.setField(service, "welcomeBalloonButtonEnabled", true);
+        service.initTemplates();
+        lineAccepts();
+
+        service.sendWelcomeCard("U1");
+
+        com.fasterxml.jackson.databind.JsonNode buttons = new ObjectMapper().readTree(pushedFlexJson()).at("/footer/contents");
+        assertThat(buttons).extracting(b -> b.at("/action/text").asText())
+                .containsExactly("สนใจผ่อนบอลลูน", "สนใจจำนำ iCloud");
+    }
+
+    @Test
+    void welcomeFallbackTextOnlyMentionsIcloudWhileBalloonIsClosed() {
+        // การ์ดส่งไม่ผ่าน → ส่งข้อความธรรมดาแทน ต้องไม่ชวนลูกค้าเข้าบอลลูนเช่นกัน
+        lineRejectsWithMonthlyLimit();
+
+        service.sendWelcomeCard("U1");
+
+        ArgumentCaptor<PushMessageRequest> requests = ArgumentCaptor.forClass(PushMessageRequest.class);
+        verify(client, times(2)).pushMessage(any(), requests.capture());
+        String fallback = ((TextMessage) requests.getAllValues().get(1).messages().get(0)).text();
+        assertThat(fallback).contains("'จำนำ iCloud'").doesNotContain("ผ่อนบอลลูน");
+    }
+
+    private String pushedFlexJson() throws Exception {
+        ArgumentCaptor<PushMessageRequest> request = ArgumentCaptor.forClass(PushMessageRequest.class);
+        verify(client).pushMessage(any(), request.capture());
+        com.linecorp.bot.messaging.model.FlexMessage card =
+                (com.linecorp.bot.messaging.model.FlexMessage) request.getValue().messages().get(0);
+        return new ObjectMapper().writeValueAsString(card.contents());
+    }
+
     @Test
     void lineErrorIsDescribedWithStatusAndReason() {
         ExecutionException wrapped = new ExecutionException(monthlyLimitError());

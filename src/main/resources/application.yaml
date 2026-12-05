@@ -33,6 +33,12 @@ spring:
           model: "gpt-4o-mini"
           temperature: 0.1
 
+app:
+  welcome-card:
+    # ปุ่ม "📱 ผ่อนบอลลูน" บนการ์ดต้อนรับ — ปิดไว้ระหว่างปรับปรุงบอลลูน (เหลือแต่ปุ่มจำนำ iCloud)
+    # เปิดคืน: ตั้ง env WELCOME_BALLOON_BUTTON_ENABLED=true แล้ว restart
+    balloon-button-enabled: ${WELCOME_BALLOON_BUTTON_ENABLED:false}
+
 line:
   bot:
     channel-token: ${LINE_BOT_CHANNEL_TOKEN}
