@@ -84,6 +84,18 @@ class BalloonFlowServiceTests {
     }
 
     @Test
+    void greetingUsesTheBotNameOfEachOa() {
+        String shop = service.processMessage(newUser("U-1", "STEP_1_INFO"), "สวัสดีครับ");
+        assertThat(shop).contains("น้องทันใจยินดีให้บริการ").doesNotContain("น้องดีดี");
+
+        BalloonFlowService exchange = new BalloonFlowService(userStateRepository, lineMessageService, aiDataExtractorService,
+                aiScreeningService, lineProfileService,
+                com.example.linechatbotddmobile.config.BotProfile.of("exchange", "Cex", "", ""));
+        String ex = exchange.processMessage(newUser("U-2", "STEP_1_INFO"), "สวัสดีครับ");
+        assertThat(ex).contains("น้องดีดียินดีให้บริการ").doesNotContain("น้องทันใจ");
+    }
+
+    @Test
     void panicKeywordEscalatesToAdminMode() {
         UserState user = newUser("U-panic", "STEP_2_CAPACITY");
 

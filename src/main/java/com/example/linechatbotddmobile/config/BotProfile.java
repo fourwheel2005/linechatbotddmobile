@@ -33,6 +33,10 @@ public class BotProfile {
     /** ข้อความที่ปุ่ม "ไอโฟนแลกเงิน" บนการ์ดต้อนรับส่งมา → เริ่มคัดกรองผ่อนบอลลูน */
     public static final String EXCHANGE_BUTTON_TEXT = "สนใจไอโฟนแลกเงิน";
 
+    /** ชื่อที่บอทแทนตัวเองในข้อความถึงลูกค้า + system prompt ของ ChatGPT */
+    public static final String DEFAULT_BOT_NAME = "น้องทันใจ";
+    public static final String EXCHANGE_BOT_NAME = "น้องดีดี";
+
     private final Mode mode;
     private final String mainGroupId;
     private final String panicGroupId;
@@ -58,8 +62,8 @@ public class BotProfile {
                 .map(String::trim).filter(s -> !s.isEmpty()).forEach(triggers::add);
         this.welcomeTriggers = Set.copyOf(triggers);
 
-        log.info("🧭 BOT_PROFILE={} · จำนำ iCloud={} · กลุ่มแอดมินหลัก={} · กลุ่ม panic={} · ข้อความเปิดการ์ดต้อนรับ={}",
-                mode, icloudEnabled() ? "เปิด" : "ปิด", describe(this.mainGroupId), describe(this.panicGroupId), welcomeTriggers);
+        log.info("🧭 BOT_PROFILE={} · ชื่อบอท={} · จำนำ iCloud={} · กลุ่มแอดมินหลัก={} · กลุ่ม panic={} · ข้อความเปิดการ์ดต้อนรับ={}",
+                mode, botName(), icloudEnabled() ? "เปิด" : "ปิด", describe(this.mainGroupId), describe(this.panicGroupId), welcomeTriggers);
         if (this.mainGroupId == null) {
             log.error("⚠️ ยังไม่ได้ตั้ง ADMIN_MAIN_GROUP_ID — การ์ดอนุมัติ/แจ้งเตือนจะเข้ากลุ่มแอดมินไม่ได้"
                     + " · เชิญบอทเข้ากลุ่มแอดมิน (บอทจะตอบเลขกลุ่มให้) หรือพิมพ์ /groupid ในกลุ่ม แล้วใส่ใน .env และ restart");
@@ -74,6 +78,11 @@ public class BotProfile {
     /** OA ร้านทันใจเดิม (ค่าเริ่มต้นทุกอย่าง) */
     public static BotProfile legacy() {
         return of("default", "", "", "");
+    }
+
+    /** ชื่อแทนตัวบอท: ร้านทันใจ = "น้องทันใจ" · ไอโฟนแลกเงิน = "น้องดีดี" */
+    public String botName() {
+        return mode == Mode.EXCHANGE ? EXCHANGE_BOT_NAME : DEFAULT_BOT_NAME;
     }
 
     public Mode mode() {

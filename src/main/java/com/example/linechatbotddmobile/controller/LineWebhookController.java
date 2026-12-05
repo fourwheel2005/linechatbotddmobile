@@ -251,7 +251,7 @@ public class LineWebhookController {
             log.info("🛡️ ลูกค้าส่งสติกเกอร์ -> แจ้งเตือนให้พิมพ์ข้อความ");
             reply(new ReplyMessageRequest(
                     replyToken,
-                    List.of(new TextMessage("น้องดีดียังไม่เข้าใจความหมายของสติกเกอร์ครับ 😅 รบกวนลูกค้าพิมพ์เป็นข้อความแจ้งน้องอีกครั้งนะครับ 🙏")),
+                    List.of(new TextMessage(botProfile.botName() + "ยังไม่เข้าใจความหมายของสติกเกอร์ครับ 😅 รบกวนลูกค้าพิมพ์เป็นข้อความแจ้งน้องอีกครั้งนะครับ 🙏")),
                     false
             ));
         }
@@ -262,7 +262,7 @@ public class LineWebhookController {
             log.info("🛡️ ลูกค้าส่งเสียงหรือวิดีโอ -> แจ้งเตือนให้พิมพ์ข้อความ/รูป");
             reply(new ReplyMessageRequest(
                     replyToken,
-                    List.of(new TextMessage("ขออภัยด้วยครับ 😅 น้องดีดียังไม่สามารถฟังเสียงหรือดูวิดีโอได้ รบกวนลูกค้าพิมพ์ข้อความ หรือส่งเป็นรูปภาพนิ่งน้า 🙏")),
+                    List.of(new TextMessage("ขออภัยด้วยครับ 😅 " + botProfile.botName() + "ยังไม่สามารถฟังเสียงหรือดูวิดีโอได้ รบกวนลูกค้าพิมพ์ข้อความ หรือส่งเป็นรูปภาพนิ่งน้า 🙏")),
                     false
             ));
         }
@@ -366,7 +366,7 @@ public class LineWebhookController {
             ));
         } else {
             reply(new ReplyMessageRequest(
-                    replyToken, List.of(new TextMessage("น้องดีดีได้รับพิกัดแล้วครับ 📍 รบกวนลูกค้าพิมพ์ยืนยัน 'ชื่อจังหวัด' ให้น้องดีดีอีกครั้งเพื่อความชัวร์นะครับ 😊")), false
+                    replyToken, List.of(new TextMessage(botProfile.botName() + "ได้รับพิกัดแล้วครับ 📍 รบกวนลูกค้าพิมพ์ยืนยัน 'ชื่อจังหวัด' ให้" + botProfile.botName() + "อีกครั้งเพื่อความชัวร์นะครับ 😊")), false
             ));
         }
     }
@@ -557,7 +557,7 @@ public class LineWebhookController {
         userStateRepository.save(state);
         return new PostbackResult(
                 "▶️ เปิดบอทให้ดูแลลูกค้า (" + customerName + ") ต่อแล้วครับ",
-                "น้องดีดีกลับมาดูแลต่อแล้วครับ ✨ รบกวนลูกค้าพิมพ์คำตอบของขั้นตอนเมื่อสักครู่นี้ ให้น้องดีดีบันทึกลงระบบอีกครั้งนะครับ 👇");
+                botProfile.botName() + "กลับมาดูแลต่อแล้วครับ ✨ รบกวนลูกค้าพิมพ์คำตอบของขั้นตอนเมื่อสักครู่นี้ ให้" + botProfile.botName() + "บันทึกลงระบบอีกครั้งนะครับ 👇");
     }
 
     record PostbackResult(String adminReplyMessage, String messageToCustomer) {

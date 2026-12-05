@@ -4,11 +4,12 @@
 
 ---
 
-## 2026-12-05 — เปลี่ยนชื่อบอทเป็น "น้องดีดี"
+## 2026-12-05 — ชื่อบอทแยกตาม OA
 
-- grep ทั้ง repo: "น้องทันใจ" เหลือ 0 จุด · "น้องดีดี" 27 จุด
-- `./gradlew test` ผ่านครบ 178 เทสต์ (ไม่มีเทสต์ที่ยืนยันข้อความชื่อเดิม)
-- repo เว็บ (backend/frontend) ไม่มีคำว่า "น้องทันใจ"
+- ใหม่: `BalloonFlowServiceTests.greetingUsesTheBotNameOfEachOa` (ร้านทันใจ = น้องทันใจ · exchange = น้องดีดี)
+- เพิ่ม assert ใน `AiChatServicePromptTests` (prompt ของแต่ละ OA ขึ้นต้นด้วยชื่อของตัวเอง ไม่มีชื่ออีกตัว) และ `BotProfileTests`
+- diff ข้อความร้านทันใจกับ cb88ea9 (ก่อนเปลี่ยนชื่อ): prompt / BalloonFlowService / LineWebhookController เหมือนเดิมทุกตัวอักษร
+- `./gradlew test` ผ่าน 179/179
 
 ---
 

@@ -49,7 +49,8 @@ public class AiChatService {
     }
 
     static String applyProfile(String prompt, com.example.linechatbotddmobile.config.BotProfile profile) {
-        return prompt.replace("{{SERVICE_LIST}}", profile.icloudEnabled() ? SERVICE_LIST_DEFAULT : SERVICE_LIST_EXCHANGE);
+        return prompt.replace("{{SERVICE_LIST}}", profile.icloudEnabled() ? SERVICE_LIST_DEFAULT : SERVICE_LIST_EXCHANGE)
+                .replace("{{BOT_NAME}}", profile.botName());
     }
 
     @PostConstruct

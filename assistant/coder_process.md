@@ -5,12 +5,14 @@
 
 ---
 
-## 2026-12-05 — เปลี่ยนชื่อบอทจาก "น้องทันใจ" เป็น "น้องดีดี"
+## 2026-12-05 — ชื่อบอทแยกตาม OA: ร้านทันใจ = "น้องทันใจ" · ไอโฟนแลกเงิน = "น้องดีดี"
 
-- แทนที่ "น้องทันใจ" → "น้องดีดี" ครบ 27 จุด: system prompt ของ ChatGPT (`base-system-prompt.st`), ข้อความใน flow ผ่อนบอลลูน
-  (`BalloonFlowService`), ข้อความตอบกลับใน `LineWebhookController` และคอมเมนต์ใน `build.gradle.kts`
-- ไม่เปลี่ยนชื่อร้าน "ร้านทันใจ" และคำเปิดการ์ด "ทันใจทันใช้" (ผู้ใช้ขอเปลี่ยนแค่ชื่อน้อง · ริชเมนูส่งคำนี้อยู่)
-- ใช้ทั้งสอง OA (default / exchange) เพราะเป็นโค้ดชุดเดียวกัน · มีผลหลัง deploy image ใหม่และ restart container
+- แก้จาก commit cc44bb4 ที่เปลี่ยนชื่อทั้งสองบอท (ผู้ใช้ต้องการเปลี่ยนแค่ OA ไอโฟนแลกเงิน)
+- `BotProfile.botName()`: default = "น้องทันใจ" / exchange = "น้องดีดี"
+- system prompt ใช้ `{{BOT_NAME}}` → `AiChatService.applyProfile` แทนที่ตาม profile
+- ข้อความใน `BalloonFlowService` / `LineWebhookController` ใช้ `botProfile.botName()` (27 จุดเดิม)
+- ตรวจแล้ว: ร้านทันใจได้ข้อความเหมือนก่อนแก้ทุกตัวอักษร (diff กับ cb88ea9 หลังแทนชื่อ = เหมือนกัน ทั้ง prompt และ Java)
+- ไม่เปลี่ยน "ร้านทันใจ" ใน prompt และคำเปิดการ์ด "ทันใจทันใช้"
 
 ---
 

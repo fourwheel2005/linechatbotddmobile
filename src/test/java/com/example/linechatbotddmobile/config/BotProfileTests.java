@@ -16,6 +16,8 @@ class BotProfileTests {
         assertThat(p.mainGroupId()).isEqualTo(AdminGroup.MAIN_GROUP_ID);
         assertThat(p.panicGroupId()).isEqualTo(AdminGroup.PANIC_GROUP_ID);
         assertThat(p.welcomeTriggers()).containsExactly("ทันใจทันใช้");
+        assertThat(p.botName()).isEqualTo("น้องทันใจ");
+        assertThat(BotProfile.of("exchange", "Cex", "", "").botName()).isEqualTo("น้องดีดี");
         assertThat(BotProfile.of("", "", "", "").mode()).isEqualTo(BotProfile.Mode.DEFAULT);
         assertThat(BotProfile.of(" Default ", "", "", "").mode()).isEqualTo(BotProfile.Mode.DEFAULT);
     }

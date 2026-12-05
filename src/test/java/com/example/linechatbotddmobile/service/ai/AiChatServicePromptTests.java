@@ -23,6 +23,7 @@ class AiChatServicePromptTests {
     void originalShopPromptIsUnchanged() throws Exception {
         String p = AiChatService.applyProfile(prompt(), BotProfile.legacy());
         assertThat(p).contains(ORIGINAL_LINE).doesNotContain("{{");
+        assertThat(p).startsWith("คุณคือ \"น้องทันใจ\"").doesNotContain("น้องดีดี");
     }
 
     @Test
@@ -30,5 +31,6 @@ class AiChatServicePromptTests {
         String p = AiChatService.applyProfile(prompt(), BotProfile.of("exchange", "Cex", "", ""));
         assertThat(p).doesNotContain("{{").doesNotContain("พิมพ์ 'สนใจจำนำ iCloud'");
         assertThat(p).contains("ไอโฟนแลกเงิน").contains("ไม่มีบริการจำนำ iCloud").contains("สนใจผ่อนบอลลูน");
+        assertThat(p).startsWith("คุณคือ \"น้องดีดี\"").doesNotContain("น้องทันใจ");
     }
 }
