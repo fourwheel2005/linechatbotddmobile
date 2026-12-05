@@ -392,6 +392,15 @@ class ChatFlowManagerTests {
     }
 
     @Test
+    void exchangeWebsiteButtonMessageWithFbclidStillOpensTheWelcomeCard() {
+        // ปุ่ม "เริ่มคัดกรองทาง LINE" บนเว็บ /trade-in เปิดจากแอป Facebook → LINE ได้ข้อความ + บรรทัด &fbclid=…
+        givenState(null, null);
+        assertThat(exchangeManager().handleTextMessage(USER_ID, "ไอโฟนแลกเงิน\n&fbclid=IwZXh0bgNhZW0CMTEAAR2abc")).isNull();
+        verify(lineMessageService).sendWelcomeCard(USER_ID);
+        verify(aiChatService, never()).generateResponse(anyString(), anyString());
+    }
+
+    @Test
     void exchangeAiHandoverCardGoesToExchangeAdminGroup() {
         givenState(null, null);
         when(aiChatService.generateResponse(anyString(), anyString())).thenReturn("ขออภัยครับ เดี๋ยวแอดมินดูแลต่อ [CALL_ADMIN]");

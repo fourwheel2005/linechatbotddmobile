@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-12-05 — คำเปิดการ์ด + บรรทัด fbclid (OA ไอโฟนแลกเงิน)
+
+- ใหม่: `BotProfileTests.exchangeStartMessageFromTheWebsiteStillWorksWithAFacebookFbclidLine` (มี/ไม่มี & · ข้อความอื่น+fbclid ไม่นับ · fbclid บรรทัดเดียวกันไม่นับ · ร้านทันใจยังต้องตรงตัว)
+- ใหม่: `ChatFlowManagerTests.exchangeWebsiteButtonMessageWithFbclidStillOpensTheWelcomeCard` (ส่งการ์ดต้อนรับ ไม่เรียก AI)
+- `./gradlew test` ผ่าน 184/184
+
+---
+
 ## 2026-12-05 — จำนวนรูปรอบเครื่องแยกตาม OA
 
 - ใหม่: `photoCountIsFourToFiveForTheShopAndSevenForExchange` ครบ 3 จุด (ข้อความขอรูป · ได้รับรูป · การ์ดแอดมิน) ทั้งสอง OA

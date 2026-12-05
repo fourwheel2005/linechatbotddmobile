@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 🧭 โค้ดชุดเดียว รันได้ 2 LINE OA — ต่างกันแค่ค่าตั้งใน .env (flow / เรทราคา / ข้อความ / การ์ดแอดมิน เหมือนกันทุกจุด)
@@ -36,6 +37,12 @@ public class BotProfile {
     /** ชื่อที่บอทแทนตัวเองในข้อความถึงลูกค้า + system prompt ของ ChatGPT */
     public static final String DEFAULT_BOT_NAME = "น้องทันใจ";
     public static final String EXCHANGE_BOT_NAME = "น้องดีดี";
+
+    /**
+     * บรรทัด {@code &fbclid=…} ที่แอป Facebook แปะท้ายลิงก์ oaMessage (ปุ่ม "เริ่มคัดกรองทาง LINE" บนเว็บหน้า /trade-in)
+     * → LINE ใส่ต่อท้ายข้อความในช่องแชท · เว็บขึ้นบรรทัดใหม่ก่อนแล้ว จึงตัดทั้งบรรทัดทิ้งได้ (เฉพาะ OA ไอโฟนแลกเงิน)
+     */
+    private static final Pattern FBCLID_LINE = Pattern.compile("(?m)^\\s*[?&]?fbclid=\\S*\\s*$");
 
     private final Mode mode;
     private final String mainGroupId;
@@ -110,7 +117,9 @@ public class BotProfile {
 
     /** ข้อความ (จากปุ่มริชเมนู/ลิงก์) ที่ต้องตอบด้วยการ์ดต้อนรับ — ยกเว้นจาก panic mode ด้วย */
     public boolean isWelcomeMenuTrigger(String userMessage) {
-        return userMessage != null && welcomeTriggers.contains(userMessage.trim());
+        if (userMessage == null) return false;
+        String msg = mode == Mode.EXCHANGE ? FBCLID_LINE.matcher(userMessage).replaceAll("") : userMessage;
+        return welcomeTriggers.contains(msg.trim());
     }
 
     public Set<String> welcomeTriggers() {

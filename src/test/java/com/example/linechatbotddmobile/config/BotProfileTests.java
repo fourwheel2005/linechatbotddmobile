@@ -53,4 +53,18 @@ class BotProfileTests {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("exchnage");
     }
+
+    @Test
+    void exchangeStartMessageFromTheWebsiteStillWorksWithAFacebookFbclidLine() {
+        BotProfile ex = BotProfile.of("exchange", "Cex", "", "");
+        assertThat(ex.isWelcomeMenuTrigger("ไอโฟนแลกเงิน\n")).isTrue();
+        assertThat(ex.isWelcomeMenuTrigger("ไอโฟนแลกเงิน\n&fbclid=IwZXh0bgNhZW0CMTEAAR2abc_-XYZ")).isTrue();
+        assertThat(ex.isWelcomeMenuTrigger("ไอโฟนแลกเงิน\nfbclid=IwZXh0bgNhZW0")).isTrue();
+        // ข้อความอื่นที่มี fbclid ไม่ใช่ข้อความเปิดการ์ด
+        assertThat(ex.isWelcomeMenuTrigger("สนใจครับ\n&fbclid=IwZXh0")).isFalse();
+        assertThat(ex.isWelcomeMenuTrigger("ไอโฟนแลกเงิน fbclid=IwZXh0")).isFalse();
+        // ร้านทันใจไม่เปลี่ยน: ต้องตรงตัวเหมือนเดิม
+        assertThat(BotProfile.legacy().isWelcomeMenuTrigger("ทันใจทันใช้\n&fbclid=IwZXh0")).isFalse();
+        assertThat(BotProfile.legacy().isWelcomeMenuTrigger(" ทันใจทันใช้ ")).isTrue();
+    }
 }
