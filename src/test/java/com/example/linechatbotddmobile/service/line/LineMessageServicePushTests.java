@@ -45,7 +45,7 @@ class LineMessageServicePushTests {
     void setUp() {
         client = Mockito.mock(MessagingApiClient.class);
         ObjectMapper mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        service = new LineMessageService(client, mapper);
+        service = new LineMessageService(client, mapper, com.example.linechatbotddmobile.config.BotProfile.legacy());
         ReflectionTestUtils.setField(service, "adminApprovalCardTemplate", new ClassPathResource("flex/admin_approval_card.json"));
         ReflectionTestUtils.setField(service, "emergencyCardTemplate", new ClassPathResource("flex/emergency_card.json"));
         ReflectionTestUtils.setField(service, "successCardTemplate", new ClassPathResource("flex/success_card.json"));

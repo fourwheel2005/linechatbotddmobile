@@ -1,5 +1,6 @@
 package com.example.linechatbotddmobile.service.line;
 
+import com.example.linechatbotddmobile.config.BotProfile;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linecorp.bot.messaging.client.MessagingApiClient;
 import com.linecorp.bot.messaging.model.FlexMessage;
@@ -31,6 +32,7 @@ public class LineMessageService {
 
     private final MessagingApiClient messagingApiClient;
     private final ObjectMapper objectMapper;
+    private final BotProfile botProfile;
 
     // อ้างอิงไฟล์ JSON จากโฟลเดอร์ resources/flex/ (ตามภาพที่คุณแนบมา)
     @Value("classpath:flex/admin_approval_card.json")
@@ -55,6 +57,17 @@ public class LineMessageService {
 
     private String welcomeCardJsonCache;
 
+    // 💱 การ์ดต้อนรับของ OA "ไอโฟนแลกเงิน" (BOT_PROFILE=exchange) — ปุ่มเดียว "ไอโฟนแลกเงิน" → คัดกรองผ่อนบอลลูน
+    @Value("classpath:flex/welcome_card_exchange.json")
+    private Resource welcomeCardExchangeTemplate;
+
+    /**
+     * กันการ์ดต้อนรับซ้ำ: ลูกค้าใหม่กดลิงก์จาก OA อื่น = เพิ่มเพื่อน (การ์ด 1) แล้วส่งข้อความเปิดการ์ด (การ์ด 2) ภายในไม่กี่วินาที
+     * ส่งการ์ดให้คนเดิมซ้ำภายในช่วงนี้ = ข้าม (push กินโควตา และการ์ดซ้อนกันทำลูกค้างง)
+     */
+    static final long WELCOME_DEDUPE_MS = 30_000L;
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> lastWelcomeAt = new java.util.concurrent.ConcurrentHashMap<>();
+
     // 📱 ปุ่ม "ผ่อนบอลลูน" บนการ์ดต้อนรับ — เปิดอยู่ตามปกติ
     // ปิดชั่วคราว (เช่นระหว่างปรับปรุงบอลลูน): ตั้ง WELCOME_BALLOON_BUTTON_ENABLED=false แล้ว restart (ไม่ต้องแก้ JSON)
     // ปิดแค่ "ปุ่ม" เท่านั้น: ลูกค้าพิมพ์ "สนใจผ่อน" หรือกดปุ่มบนการ์ดเก่ายังเข้า flow บอลลูนได้ตามปกติ
@@ -73,7 +86,10 @@ public class LineMessageService {
             adminCardJsonCache = readResource(adminApprovalCardTemplate);
             emergencyCardJsonCache = readResource(emergencyCardTemplate);
             successCardJsonCache = readResource(successCardTemplate);
-            welcomeCardJsonCache = welcomeBalloonButtonEnabled
+            // OA ไอโฟนแลกเงินใช้การ์ดของตัวเอง (มีแต่ปุ่มแลกเงิน) — สวิตช์ปุ่มบอลลูนของร้านทันใจไม่เกี่ยว
+            welcomeCardJsonCache = botProfile.isExchange()
+                    ? readResource(welcomeCardExchangeTemplate)
+                    : welcomeBalloonButtonEnabled
                     ? readResource(welcomeCardTemplate)
                     : withoutBalloonButton(readResource(welcomeCardTemplate));
             icloudPhotoCheckCardJsonCache = readResource(icloudPhotoCheckCardTemplate);
@@ -177,22 +193,45 @@ public class LineMessageService {
      * 🌟 ส่งการ์ดต้อนรับ (Welcome Flex) เมื่อมีคนแอดเพื่อนใหม่
      */
     public void sendWelcomeCard(String toUserId) {
+        if (sentWelcomeRecently(toUserId)) {
+            log.info("👋 ข้ามการ์ดต้อนรับซ้ำ (เพิ่งส่งให้ {} ไม่ถึง {} วิ)", toUserId, WELCOME_DEDUPE_MS / 1000);
+            return;
+        }
         try {
-            // ในไฟล์ welcome_card.json เราไม่ได้ใส่ตัวแปร {{...}} ไว้ เลยสามารถดึง Cache มาส่งได้เลย
+            // ในไฟล์ welcome_card*.json เราไม่ได้ใส่ตัวแปร {{...}} ไว้ เลยสามารถดึง Cache มาส่งได้เลย
             String finalJson = welcomeCardJsonCache;
 
             // ส่งเป็น Push Message ไปหาลูกค้าแบบ 1-on-1 (toUserId)
-            executePushMessage(toUserId, "ยินดีต้อนรับสู่ ร้านทันใจ 🙏✨", finalJson);
+            executePushMessage(toUserId, botProfile.isExchange() ? "ยินดีต้อนรับสู่ ไอโฟนแลกเงิน 🙏✨" : "ยินดีต้อนรับสู่ ร้านทันใจ 🙏✨", finalJson);
 
         } catch (Exception e) {
             log.error("❌ Error sendWelcomeCard: ", e);
-            // Fallback ถ้าการ์ดส่งไม่ได้ ให้ส่งเป็นข้อความธรรมดาแทน (ชี้ทางไป 2 บริการเหมือนบนการ์ด)
-            sendTextMessage(toUserId, "สวัสดีครับคุณลูกค้า 🙏✨\n" +
-                    "ยินดีต้อนรับสู่ ร้านทันใจ ผ่อนง่ายใช้แค่บัตรประชาชนใบเดียว\n\n" +
-                    (welcomeBalloonButtonEnabled
-                            ? "ลูกค้าสามารถพิมพ์คำว่า 'สนใจผ่อนบอลลูน' หรือ 'จำนำ iCloud' ส่งมาได้เลยนะครับ 👇"
-                            : "ลูกค้าสามารถพิมพ์คำว่า 'จำนำ iCloud' ส่งมาได้เลยนะครับ 👇"));
+            // Fallback ถ้าการ์ดส่งไม่ได้ ให้ส่งเป็นข้อความธรรมดาแทน (ชี้ทางไปบริการเดียวกับบนการ์ด)
+            sendTextMessage(toUserId, botProfile.isExchange()
+                    ? "สวัสดีครับคุณลูกค้า 🙏✨\n" +
+                      "ยินดีต้อนรับสู่ ไอโฟนแลกเงิน ใช้แค่บัตรประชาชนใบเดียว\n\n" +
+                      "ลูกค้าสามารถพิมพ์คำว่า '" + BotProfile.EXCHANGE_BUTTON_TEXT + "' ส่งมาได้เลยนะครับ 👇"
+                    : "สวัสดีครับคุณลูกค้า 🙏✨\n" +
+                      "ยินดีต้อนรับสู่ ร้านทันใจ ผ่อนง่ายใช้แค่บัตรประชาชนใบเดียว\n\n" +
+                      (welcomeBalloonButtonEnabled
+                              ? "ลูกค้าสามารถพิมพ์คำว่า 'สนใจผ่อนบอลลูน' หรือ 'จำนำ iCloud' ส่งมาได้เลยนะครับ 👇"
+                              : "ลูกค้าสามารถพิมพ์คำว่า 'จำนำ iCloud' ส่งมาได้เลยนะครับ 👇"));
         }
+    }
+
+    /** ส่งการ์ดต้อนรับให้คนนี้ไปแล้วภายใน WELCOME_DEDUPE_MS ไหม — ถ้าไม่ จดเวลาไว้ (atomic ต่อคน) */
+    boolean sentWelcomeRecently(String toUserId) {
+        long now = System.currentTimeMillis();
+        if (lastWelcomeAt.size() > 10_000) lastWelcomeAt.values().removeIf(t -> now - t > WELCOME_DEDUPE_MS);
+        boolean[] recent = {false};
+        lastWelcomeAt.compute(toUserId, (k, prev) -> {
+            if (prev != null && now - prev < WELCOME_DEDUPE_MS) {
+                recent[0] = true;
+                return prev;
+            }
+            return now;
+        });
+        return recent[0];
     }
 
 
@@ -288,6 +327,11 @@ public class LineMessageService {
      *    (อาการ "การ์ดแอดมินไม่ขึ้น / บอทไม่ส่งราคา" แต่ log เงียบ)
      */
     private boolean pushAndWait(String to, List<Message> messages, String what) {
+        if (to == null || to.isBlank()) {
+            // ส่วนใหญ่ = OA ไอโฟนแลกเงินยังไม่ได้ตั้ง ADMIN_MAIN_GROUP_ID (เชิญบอทเข้ากลุ่ม → บอทตอบเลขกลุ่มให้)
+            log.error("❌ ไม่ได้ push [{}] — ไม่มีผู้รับ (ยังไม่ได้ตั้ง ADMIN_MAIN_GROUP_ID / ADMIN_PANIC_GROUP_ID ใน .env?)", what);
+            return false;
+        }
         try {
             messagingApiClient.pushMessage(UUID.randomUUID(), new PushMessageRequest(to, messages, false, null))
                     .get(LINE_PUSH_TIMEOUT_SEC, TimeUnit.SECONDS);

@@ -1,6 +1,6 @@
 package com.example.linechatbotddmobile.service.line;
 
-import com.example.linechatbotddmobile.config.AdminGroup;
+import com.example.linechatbotddmobile.config.BotProfile;
 import com.example.linechatbotddmobile.entity.UserState;
 import com.example.linechatbotddmobile.repository.ChatHistoryRepository;
 import com.example.linechatbotddmobile.repository.UserStateRepository;
@@ -21,31 +21,31 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ChatFlowManager {
 
-    private static final String ADMIN_GROUP_ID = AdminGroup.MAIN_GROUP_ID;
     private static final ZoneId BANGKOK_ZONE = ZoneId.of("Asia/Bangkok");
     private static final String BALLOON_SERVICE = "ผ่อนบอลลูน";
     private static final String ICLOUD_SERVICE = "จำนำ iCloud";
     private static final String ICLOUD_BUTTON_TEXT = "สนใจจำนำ icloud"; // ข้อความที่ปุ่มการ์ดต้อนรับส่งมา (เทียบแบบตัวพิมพ์เล็ก)
 
     /**
-     * ข้อความที่ปุ่มริชเมนูส่งเข้ามา แล้วต้องตอบด้วย "การ์ดต้อนรับ" ให้ลูกค้ากดเลือกบริการเอง
+     * ข้อความที่ปุ่มริชเมนู/ลิงก์ส่งเข้ามา แล้วต้องตอบด้วย "การ์ดต้อนรับ" ให้ลูกค้ากดเลือกบริการเอง — กำหนดที่ {@link BotProfile}
      *
      * ริชเมนู "ทันใจทันใช้" มี 6 ช่อง (A-F) แต่ A-E เป็นลิงก์ (Facebook / รูป / แผนที่)
      * ซึ่งไม่วิ่งเข้าบอทเลย — มีแค่ช่อง F "คุยกับแอดมิน" ที่เป็น action แบบข้อความ
      * และตั้งค่าให้ส่งคำว่า "ทันใจทันใช้" เข้ามา บอทจึงดักที่ข้อความนี้
+     * OA ไอโฟนแลกเงิน (BOT_PROFILE=exchange): ลิงก์จากริชเมนูของอีก OA ส่งคำว่า "ไอโฟนแลกเงิน" เข้ามา
      *
      * ⚠️ ทางร้านต้องการให้ปุ่ม F พาลูกค้าเข้า flow ปกติ (เลือกบริการเอง) ไม่ใช่เรียกแอดมินทันที
-     *    ถ้าวันหลังเปลี่ยนข้อความที่ปุ่มส่ง หรือเพิ่มปุ่มใหม่ ให้มาเพิ่มในลิสต์นี้ที่เดียว
+     *    ถ้าวันหลังเปลี่ยนข้อความที่ปุ่มส่ง หรือเพิ่มปุ่มใหม่ ให้เพิ่มที่ BotProfile หรือ env WELCOME_MENU_TRIGGERS
      *    — LineWebhookController จะยกเว้นข้อความในลิสต์นี้จาก panic mode ให้อัตโนมัติ
      *    (กันกรณีข้อความปุ่มมีคำว่า "แอดมิน" แล้วโดน regex ดักไปก่อนถึงบอท)
      */
-    private static final Set<String> WELCOME_MENU_TRIGGERS = Set.of(
-            "ทันใจทันใช้"
-    );
+    public boolean isWelcomeMenuTrigger(String userMessage) {
+        return botProfile.isWelcomeMenuTrigger(userMessage);
+    }
 
-    /** ข้อความนี้มาจากปุ่มริชเมนูที่ต้องตอบด้วยการ์ดต้อนรับหรือไม่ */
-    public static boolean isWelcomeMenuTrigger(String userMessage) {
-        return userMessage != null && WELCOME_MENU_TRIGGERS.contains(userMessage.trim());
+    /** ปุ่มบนการ์ดต้อนรับที่เริ่ม flow ผ่อนบอลลูน: "ผ่อนบอลลูน" (ร้านทันใจ) / "ไอโฟนแลกเงิน" (OA แลกเงิน) */
+    private static boolean isBalloonButton(String trimmedMessage) {
+        return trimmedMessage.equals("สนใจผ่อนบอลลูน") || trimmedMessage.equals(BotProfile.EXCHANGE_BUTTON_TEXT);
     }
 
     private final UserStateRepository userStateRepository;
@@ -55,6 +55,7 @@ public class ChatFlowManager {
     private final LineMessageService lineMessageService;
     private final UserStateService userStateService;
     private final UserConversationLockService conversationLockService;
+    private final BotProfile botProfile;
 
 
     /**
@@ -102,13 +103,14 @@ public class ChatFlowManager {
         // เช็คด้วยข้อความตรงตัวที่ปุ่มส่งมา ("สนใจผ่อนบอลลูน") เท่านั้น เพื่อไม่ให้ไปรีเซ็ต
         // ลูกค้าที่พิมพ์คำว่า "ผ่อน" กลาง flow โดยไม่ตั้งใจ
         // ต้องอยู่ก่อนเช็ค ADMIN_MODE เพื่อกันอาการกดปุ่มแล้วเงียบ (ต้องพิมพ์ "เริ่มใหม่" เอง)
-        if (trimmedMessage.equals("สนใจผ่อนบอลลูน")) {
+        if (isBalloonButton(trimmedMessage)) {
             return startFlow(BALLOON_SERVICE, lineUserId, userState, trimmedMessage);
         }
 
         // 🔒 ปุ่ม "จำนำ iCloud" จากการ์ดต้อนรับ → เริ่ม flow คัดกรองจำนำ iCloud ใหม่เสมอ (เหมือนปุ่มบอลลูน)
         // กดจากปุ่ม = ตั้งใจชัดเจน → รับเสมอ แม้กำลังคุยค้างอยู่ใน flow อื่น หรือบอทพักอยู่ (ADMIN_MODE)
-        if (msgLower.equals(ICLOUD_BUTTON_TEXT)) {
+        // OA ไอโฟนแลกเงิน (ไม่มีจำนำ iCloud) → ไม่รับ ข้อความนี้ไหลไปตามทางปกติด้านล่าง ("สนใจ…" = ผ่อนบอลลูน)
+        if (botProfile.icloudEnabled() && msgLower.equals(ICLOUD_BUTTON_TEXT)) {
             return startFlow(ICLOUD_SERVICE, lineUserId, userState, trimmedMessage);
         }
 
@@ -142,7 +144,7 @@ public class ChatFlowManager {
         // ต้องเช็คก่อน isInterest เพราะ "สนใจจำนำ" มีคำว่า "สนใจ" ซึ่งจะไปเข้าเงื่อนไขผ่อนบอลลูนโดยไม่ตั้งใจ
         // รับเฉพาะตอนไม่ได้อยู่กลาง flow เพราะ STEP_8 ถามว่า "ติดผ่อน/ติด iCloud ร้านอื่นไหม"
         // ลูกค้าตอบ "ไม่ได้จำนำที่ไหนครับ" = คำตอบของ flow ไม่ใช่การขอเปลี่ยนบริการ
-        if (isIcloudPawnRequest(msgLower) && !isFlowInProgress) {
+        if (botProfile.icloudEnabled() && isIcloudPawnRequest(msgLower) && !isFlowInProgress) {
             return startFlow(ICLOUD_SERVICE, lineUserId, userState, trimmedMessage);
         }
 
@@ -198,7 +200,7 @@ public class ChatFlowManager {
             // แจ้งเตือนเข้ากลุ่มแอดมิน
             // (อย่าลืม Inject LineMessageService เข้ามาใน ChatFlowManager ด้วยนะครับ)
             lineMessageService.sendEmergencyCard(
-                    ADMIN_GROUP_ID,
+                    botProfile.mainGroupId(),
                     "คำถามทั่วไป",
                     "general",
                     "ลูกค้า", // ถ้าดึงชื่อได้ให้ใส่ชื่อ

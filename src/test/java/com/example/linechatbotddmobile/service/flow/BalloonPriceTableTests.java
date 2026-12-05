@@ -83,7 +83,8 @@ class BalloonPriceTableTests {
                 lineMessageService,
                 Mockito.mock(AiDataExtractorService.class),
                 Mockito.mock(AiScreeningService.class),
-                lineProfileService
+                lineProfileService,
+                com.example.linechatbotddmobile.config.BotProfile.legacy()
         );
     }
 

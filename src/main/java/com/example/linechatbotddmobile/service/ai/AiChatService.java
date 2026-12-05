@@ -32,15 +32,30 @@ public class AiChatService {
 
     private String systemPromptCache;
 
-    public AiChatService(ChatClient.Builder chatClientBuilder, ChatHistoryRepository chatHistoryRepository) {
+    private final com.example.linechatbotddmobile.config.BotProfile botProfile;
+
+    /** รายการบริการใน system prompt — ร้านทันใจ: ข้อความเดิมทุกตัวอักษร · ไอโฟนแลกเงิน: ไม่มีจำนำ iCloud */
+    static final String SERVICE_LIST_DEFAULT =
+            "ทางร้านมี 2 บริการ: \"ผ่อนบอลลูน\" (พิมพ์ 'สนใจผ่อนบอลลูน') และ \"จำนำ iCloud\" (พิมพ์ 'สนใจจำนำ iCloud' เพื่อเข้าสู่ขั้นตอนคัดกรองข้อมูลเบื้องต้น)";
+    static final String SERVICE_LIST_EXCHANGE =
+            "ช่องทางนี้คือ \"ไอโฟนแลกเงิน\" ให้บริการผ่อนบอลลูนอย่างเดียว (พิมพ์ 'สนใจผ่อนบอลลูน' เพื่อเข้าสู่ขั้นตอนคัดกรองข้อมูลเบื้องต้น)"
+                    + " — ไม่มีบริการจำนำ iCloud ห้ามแนะนำหรือรับเรื่องจำนำ iCloud";
+
+    public AiChatService(ChatClient.Builder chatClientBuilder, ChatHistoryRepository chatHistoryRepository,
+                         com.example.linechatbotddmobile.config.BotProfile botProfile) {
         this.chatClient = chatClientBuilder.build();
         this.chatHistoryRepository = chatHistoryRepository;
+        this.botProfile = botProfile;
+    }
+
+    static String applyProfile(String prompt, com.example.linechatbotddmobile.config.BotProfile profile) {
+        return prompt.replace("{{SERVICE_LIST}}", profile.icloudEnabled() ? SERVICE_LIST_DEFAULT : SERVICE_LIST_EXCHANGE);
     }
 
     @PostConstruct
     public void loadSystemPrompt() {
         try (InputStream is = systemPromptResource.getInputStream()) {
-            this.systemPromptCache = StreamUtils.copyToString(is, StandardCharsets.UTF_8);
+            this.systemPromptCache = applyProfile(StreamUtils.copyToString(is, StandardCharsets.UTF_8), botProfile);
             log.info("✅ Loaded base-system-prompt.st into memory ({} chars)", systemPromptCache.length());
         } catch (Exception e) {
             log.error("❌ ไม่สามารถโหลด base-system-prompt.st ได้: ", e);

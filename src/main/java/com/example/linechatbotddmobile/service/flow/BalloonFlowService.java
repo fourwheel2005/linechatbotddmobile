@@ -1,6 +1,6 @@
 package com.example.linechatbotddmobile.service.flow;
 
-import com.example.linechatbotddmobile.config.AdminGroup;
+import com.example.linechatbotddmobile.config.BotProfile;
 import com.example.linechatbotddmobile.dto.ExtractedData;
 import com.example.linechatbotddmobile.entity.UserState;
 import com.example.linechatbotddmobile.repository.UserStateRepository;
@@ -42,8 +42,9 @@ public class BalloonFlowService implements ServiceFlowHandler {
     private final AiDataExtractorService aiDataExtractorService;
     private final AiScreeningService aiScreeningService;
     private final LineProfileService lineProfileService;
+    /** กลุ่มแอดมินหลักมาจาก .env (ADMIN_MAIN_GROUP_ID) — ดู BotProfile */
+    private final BotProfile botProfile;
 
-    private final String ADMIN_GROUP_ID = AdminGroup.MAIN_GROUP_ID;
 
     // 📸 รูปตัวอย่างการถ่ายรอบเครื่อง (ของเดิม)
     // ⚠️ ห้ามใช้ raw.githubusercontent.com เสิร์ฟรูปให้ LINE — GitHub rate-limit เป็น 429
@@ -112,7 +113,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
             userState.setCurrentState("ADMIN_MODE");
             userState.setLastUserMessage(msg);
             userStateRepository.save(userState);
-            lineMessageService.sendEmergencyCard(ADMIN_GROUP_ID, getServiceName(), "balloon", getCustomerName(userId), userId, "ลูกค้าต้องการคุยกับแอดมินนุด🫶🏻🥳💵");
+            lineMessageService.sendEmergencyCard(botProfile.mainGroupId(), getServiceName(), "balloon", getCustomerName(userId), userId, "ลูกค้าต้องการคุยกับแอดมินนุด🫶🏻🥳💵");
 
             if (isBusinessHours()) {
                 return "รับทราบครับ น้องทันใจขออภัยในความไม่สะดวกนะครับ 🙏 เดี๋ยวแอดมินรีบเข้ามาดูแลเคสนี้ให้ทันที รบกวนรอสักครู่นะครับ ⏳";
@@ -216,14 +217,14 @@ public class BalloonFlowService implements ServiceFlowHandler {
 
                 if (extractedAge < 18) {
                     userState.setCurrentState("ADMIN_MODE");
-                    lineMessageService.sendEmergencyCard(ADMIN_GROUP_ID, getServiceName(), "balloon", getCustomerName(userId), userId, "⚠️ ลูกค้าอายุต่ำกว่าเกณฑ์: " + extractedAge + " ปี");
+                    lineMessageService.sendEmergencyCard(botProfile.mainGroupId(), getServiceName(), "balloon", getCustomerName(userId), userId, "⚠️ ลูกค้าอายุต่ำกว่าเกณฑ์: " + extractedAge + " ปี");
                     responseMessage = getWaitMessage("ขอบคุณที่แจ้งนะครับ 🙏 เกณฑ์อายุที่กำหนดอยู่ที่ **18 - 55 ปี** แอดมินได้รับเรื่องไว้แล้วครับ");
                     break;
                 }
 
                 if (extractedAge > 55) {
                     userState.setCurrentState("ADMIN_MODE");
-                    lineMessageService.sendEmergencyCard(ADMIN_GROUP_ID, getServiceName(), "balloon", getCustomerName(userId), userId, "⚠️ ลูกค้าอายุเกินเกณฑ์: " + extractedAge + " ปี");
+                    lineMessageService.sendEmergencyCard(botProfile.mainGroupId(), getServiceName(), "balloon", getCustomerName(userId), userId, "⚠️ ลูกค้าอายุเกินเกณฑ์: " + extractedAge + " ปี");
                     responseMessage = getWaitMessage("ขอบคุณที่แจ้งนะครับ 🙏 เกณฑ์อายุที่กำหนดอยู่ที่ **18 - 55 ปี** แอดมินได้รับเรื่องไว้แล้วครับ");
                     break;
                 }
@@ -246,7 +247,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                     userState.setPreviousState(userState.getCurrentState()); // จำสเต็ปเผื่อแอดมินกดคืนร่างบอท
                     userState.setCurrentState("ADMIN_MODE"); // 🔴 เปลี่ยนจาก REJECTED เป็น ADMIN_MODE
 
-                    lineMessageService.sendEmergencyCard(ADMIN_GROUP_ID, getServiceName(), "balloon", getCustomerName(userId), userId, "⚠️ ลูกค้าแจ้งว่าเครื่องเคยแกะซ่อม (ประเมินโดย AI)\nข้อความ: " + msg);
+                    lineMessageService.sendEmergencyCard(botProfile.mainGroupId(), getServiceName(), "balloon", getCustomerName(userId), userId, "⚠️ ลูกค้าแจ้งว่าเครื่องเคยแกะซ่อม (ประเมินโดย AI)\nข้อความ: " + msg);
                     responseMessage = getWaitMessage("ขอบคุณสำหรับข้อมูลนะครับ 🙏 แอดมินได้รับเรื่องประวัติการซ่อมแล้ว");
                     break;
                 }
@@ -271,7 +272,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                     userState.setPreviousState(userState.getCurrentState()); // จำสเต็ปเผื่อแอดมินกดคืนร่างบอท
                     userState.setCurrentState("ADMIN_MODE"); // 🔴 เปลี่ยนจาก REJECTED เป็น ADMIN_MODE
 
-                    lineMessageService.sendEmergencyCard(ADMIN_GROUP_ID, getServiceName(), "balloon", getCustomerName(userId), userId, "⚠️ ลูกค้าแจ้งว่า Face ID ใช้งานไม่ได้ (ประเมินโดย AI)\nข้อความ: " + msg);
+                    lineMessageService.sendEmergencyCard(botProfile.mainGroupId(), getServiceName(), "balloon", getCustomerName(userId), userId, "⚠️ ลูกค้าแจ้งว่า Face ID ใช้งานไม่ได้ (ประเมินโดย AI)\nข้อความ: " + msg);
                     responseMessage = getWaitMessage("รับทราบครับ 🙏 แอดมินได้รับเรื่องการสแกนหน้าแล้ว");
                     break;
                 }
@@ -296,7 +297,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                     userState.setPreviousState(userState.getCurrentState()); // จำสเต็ปเผื่อแอดมินกดคืนร่างบอท
                     userState.setCurrentState("ADMIN_MODE"); // 🔴 เปลี่ยนจาก REJECTED เป็น ADMIN_MODE
 
-                    lineMessageService.sendEmergencyCard(ADMIN_GROUP_ID, getServiceName(), "balloon", getCustomerName(userId), userId, "⚠️ ลูกค้าแจ้งว่าเครื่องติดผ่อน/ติด iCloud (ประเมินโดย AI)\nข้อความ: " + msg);
+                    lineMessageService.sendEmergencyCard(botProfile.mainGroupId(), getServiceName(), "balloon", getCustomerName(userId), userId, "⚠️ ลูกค้าแจ้งว่าเครื่องติดผ่อน/ติด iCloud (ประเมินโดย AI)\nข้อความ: " + msg);
                     responseMessage = getWaitMessage("ขอบคุณสำหรับข้อมูลครับ 🙏 แอดมินได้รับเรื่องตรวจสอบการติดผ่อนแล้ว");
                     break;
                 }
@@ -339,7 +340,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 userState.setCurrentState("ADMIN_PHOTO_CHECK");
 
                 lineMessageService.sendAdminApprovalCard(
-                        ADMIN_GROUP_ID,
+                        botProfile.mainGroupId(),
                         "ตรวจสภาพเครื่อง (" + getServiceName() + ")", // เติมวงเล็บให้ข้อความดูสวยขึ้น
                         "balloon",
                         getCustomerName(userId),
@@ -383,7 +384,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 userState.setCurrentState("ADMIN_MODE");
                 userState.setFullName(msg);
                 lineMessageService.sendAdminApprovalCard(
-                        ADMIN_GROUP_ID, getServiceName(), "balloon",
+                        botProfile.mainGroupId(), getServiceName(), "balloon",
                         msg + " (LINE: " + getCustomerName(userId) + ")",
                         userId,
                         "รุ่น: " + userState.getDeviceModel() + " " + userState.getCapacity()
@@ -402,7 +403,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                     // เดิมโค้ดดันย้าย state ไป STEP_6 ทั้งที่ยังไม่ได้เสนอราคา ลูกค้าเลยค้างอยู่หน้าที่ไม่มีตัวเลือกให้เลือก
                     userState.setPreviousState(state);
                     userState.setCurrentState("ADMIN_MODE");
-                    lineMessageService.sendEmergencyCard(ADMIN_GROUP_ID, getServiceName(), "balloon", getCustomerName(userId), userId,
+                    lineMessageService.sendEmergencyCard(botProfile.mainGroupId(), getServiceName(), "balloon", getCustomerName(userId), userId,
                             "⚠️ รุ่นนี้ไม่มีในตารางราคา รบกวนแอดมินเสนอราคาเองครับ\nรุ่น: "
                                     + userState.getDeviceModel() + " " + userState.getCapacity());
                     responseMessage = getWaitMessage("สำหรับรุ่นนี้ แอดมินได้รับเรื่องเพื่อเตรียมเสนอราคาพิเศษให้แล้วครับ");
@@ -450,7 +451,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                         + "เดี๋ยวแอดมินเข้ามาแจ้งเงื่อนไข และขอเอกสารทำสัญญาให้นะครับ");
 
                 lineMessageService.sendSuccessCard(
-                        ADMIN_GROUP_ID,
+                        botProfile.mainGroupId(),
                         getServiceName(),
                         "balloon",
                         getCustomerName(userId),
@@ -498,7 +499,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
             userStateRepository.save(userState);
 
             lineMessageService.sendEmergencyCard(
-                    ADMIN_GROUP_ID,
+                    botProfile.mainGroupId(),
                     getServiceName(),
                     "balloon",
                     getCustomerName(userId),

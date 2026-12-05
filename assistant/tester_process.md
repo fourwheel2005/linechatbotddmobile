@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-12-05 — OA ไอโฟนแลกเงิน (BOT_PROFILE=exchange) — ผลทดสอบ
+- ก่อนแก้ 160 ผ่าน · หลังแก้ 178 ผ่าน 0 fail (เทสต์เดิมแก้แค่ constructor ใส่ BotProfile.legacy())
+- ใหม่: BotProfileTests 4 (ไม่ตั้ง = เดิมทุกค่า · ย้ายกลุ่ม default ผ่าน env · exchange ใช้แค่กลุ่มของตัวเอง/panic ตามหลัก/ไม่ตั้ง = null · พิมพ์ profile ผิด = ล้ม) · ChatFlowManagerTests +5 (ปุ่มแลกเงินเริ่มบอลลูนแม้ ADMIN_MODE · exchange ไม่เข้า iCloud ทั้งปุ่มและพิมพ์ · trigger "ไอโฟนแลกเงิน" ไม่ใช่ "ทันใจทันใช้" · การ์ด AI ส่งต่อแอดมินเข้ากลุ่ม exchange · trigger เพิ่มจาก env) · ExchangeWelcomeCardTests 5 (ปุ่มเดียวส่ง "สนใจไอโฟนแลกเงิน" ไม่มีคำจำนำ/iCloud · JSON เป็น Flex ที่ SDK อ่านได้ · ร้านทันใจยังได้การ์ดเดิม · ซ้ำใน 30 วิ ข้าม คนอื่นไม่โดน · กลุ่มว่าง = ไม่ยิง LINE) · AiChatServicePromptTests 2 (default = บรรทัดเดิมทุกตัวอักษร · exchange ไม่มีจำนำ) · controller +2 (ข้อความเลขกลุ่ม + บอกตัวแปร · JoinEvent ตอบเลขกลุ่มด้วย replyToken)
+- E2E ในเครื่อง (bootRun BOT_PROFILE=exchange · Postgres ชั่วคราว · LINE API จำลอง + OpenAI จำลองบนเครื่อง — ไม่ใช้ token/key จริง · webhook ลงลายเซ็น HMAC):
+  follow → การ์ด "ไอโฟนแลกเงิน" ปุ่มเดียว · ข้อความ "ไอโฟนแลกเงิน" ภายใน 30 วิ → ไม่ซ้ำ · กดปุ่ม → คัดกรองบอลลูน รุ่น→ความจุ→จังหวัด→อายุ→ซ่อม→Face ID→ติดผ่อน/iCloud→ขอรูป (ข้อความเดิมทุกขั้น) · ส่งรูป+"ครบแล้ว" → การ์ดตรวจรูปเข้ากลุ่มจาก ADMIN_MAIN_GROUP_ID (postback service=balloon) · แอดมินกด ✅ → ลูกค้าได้ขั้นถัดไป + แอดมินได้ reply · ตอบผิดซ้ำ/อายุนอกเกณฑ์ → การ์ด emergency เข้ากลุ่ม exchange · join → ตอบเลขกลุ่ม · /groupid → ตอบ · คุยในกลุ่ม → เงียบ · ลายเซ็นผิด → 400
+- พบ (ของเดิม ไม่แก้ในงานนี้): OpenAI 401 ทำ Spring AI retry ค้าง lock ลูกค้าหลายนาที — ดู coder_process
+- ไม่ได้ทดสอบ: LINE/OpenAI จริง (ร้านใส่ token/secret บน cloud เอง) · ขั้นราคาหลังแอดมินอนุมัติ (โค้ดเดิม ครอบด้วยเทสต์เดิม BalloonFlowServiceTests/BalloonPriceTableTests)
+
 ## 2026-08-28 — ลูกค้าบางรายตอบแล้วได้รับ “ระบบประมวลผลขัดข้อง” ซ้ำทุกข้อความ
 
 ### Bug report

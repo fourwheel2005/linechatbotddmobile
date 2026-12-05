@@ -1,6 +1,6 @@
 package com.example.linechatbotddmobile.service.flow;
 
-import com.example.linechatbotddmobile.config.AdminGroup;
+import com.example.linechatbotddmobile.config.BotProfile;
 import com.example.linechatbotddmobile.dto.ExtractedData;
 import com.example.linechatbotddmobile.entity.UserState;
 import com.example.linechatbotddmobile.repository.UserStateRepository;
@@ -102,8 +102,9 @@ public class IcloudFlowService implements ServiceFlowHandler {
     private final AiDataExtractorService aiDataExtractorService;
     private final AiScreeningService aiScreeningService;
     private final LineProfileService lineProfileService;
+    /** กลุ่มแอดมินหลักมาจาก .env (ADMIN_MAIN_GROUP_ID) — ดู BotProfile */
+    private final BotProfile botProfile;
 
-    private static final String ADMIN_GROUP_ID = AdminGroup.MAIN_GROUP_ID; // กลุ่มเดียวกับการ์ดผ่อนบอลลูน
 
     @Override
     public boolean supports(String serviceName) {
@@ -346,7 +347,7 @@ public class IcloudFlowService implements ServiceFlowHandler {
 
         String userId = userState.getLineUserId();
         lineMessageService.sendIcloudPhotoCheckCard(
-                ADMIN_GROUP_ID,
+                botProfile.mainGroupId(),
                 lineProfileService.getDisplayName(userId),
                 userId,
                 describeDevice(userState),

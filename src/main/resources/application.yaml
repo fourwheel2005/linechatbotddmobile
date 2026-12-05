@@ -34,7 +34,18 @@ spring:
           temperature: 0.1
 
 app:
+  # โค้ดชุดเดียวรันได้ 2 LINE OA (ดู config/BotProfile.java + docs/exchange-oa.md)
+  #   default  = OA ร้านทันใจเดิม (ผ่อนบอลลูน + จำนำ iCloud) — ไม่ตั้งก็เป็นค่านี้
+  #   exchange = OA ไอโฟนแลกเงิน (ผ่อนบอลลูนอย่างเดียว)
+  bot:
+    profile: ${BOT_PROFILE:default}
+  # กลุ่มแอดมิน — เชิญบอทเข้ากลุ่มแล้วบอทตอบเลขให้ (หรือพิมพ์ /groupid) · ว่าง: default = กลุ่มเดิมของร้านทันใจ
+  admin:
+    main-group-id: ${ADMIN_MAIN_GROUP_ID:}
+    panic-group-id: ${ADMIN_PANIC_GROUP_ID:}
   welcome-card:
+    # ข้อความเพิ่ม (คั่นด้วย ,) ที่ให้บอทตอบด้วยการ์ดต้อนรับ — นอกจากค่าตั้งต้น "ทันใจทันใช้" / "ไอโฟนแลกเงิน"
+    extra-triggers: ${WELCOME_MENU_TRIGGERS:}
     # ปุ่ม "📱 ผ่อนบอลลูน" บนการ์ดต้อนรับ — เปิดอยู่ (ปิดชั่วคราวได้: ตั้ง WELCOME_BALLOON_BUTTON_ENABLED=false แล้ว restart)
     balloon-button-enabled: ${WELCOME_BALLOON_BUTTON_ENABLED:true}
 

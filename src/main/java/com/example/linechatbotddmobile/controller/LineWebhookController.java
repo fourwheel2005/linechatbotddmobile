@@ -1,6 +1,6 @@
 package com.example.linechatbotddmobile.controller; // ปรับให้ตรงกับ package ของคุณ
 
-import com.example.linechatbotddmobile.config.AdminGroup;
+import com.example.linechatbotddmobile.config.BotProfile;
 import com.example.linechatbotddmobile.entity.UserState;
 import com.example.linechatbotddmobile.repository.UserStateRepository;
 import com.example.linechatbotddmobile.service.line.ChatFlowManager; // ปรับให้ตรง
@@ -44,6 +44,7 @@ public class LineWebhookController {
     private final com.example.linechatbotddmobile.service.line.WebhookIdempotencyService webhookIdempotencyService;
     private final UserStateService userStateService;
     private final UserConversationLockService conversationLockService;
+    private final BotProfile botProfile;
 
     // ตัวแปรสำหรับหน่วงเวลาการรับรูปภาพ
     private final ConcurrentHashMap<String, Instant> lastImageReceivedTime = new ConcurrentHashMap<>();
@@ -88,10 +89,6 @@ public class LineWebhookController {
     private static final long IMAGE_BATCH_WAIT_MS = 3000L;
     private static final long IMAGE_BATCH_THRESHOLD_MS = 2500L;
 
-    // ID ของกลุ่มแอดมินสำหรับเคส panic (ลูกค้าขอคุยกับคนโดยตรง / กดปุ่ม "คุยกับแอดมิน")
-    // ตั้งใจแยกจากกลุ่มของ flow — ดูรายละเอียดที่ AdminGroup
-    private final String PANIC_ADMIN_GROUP_ID = AdminGroup.PANIC_GROUP_ID;
-
     // โค้ดบริการที่อยู่ใน postback ของการ์ด (service=...) — ต้องตรงกับ toServiceCode
     private static final java.time.ZoneId BANGKOK_ZONE = java.time.ZoneId.of("Asia/Bangkok");
     private static final String BALLOON_CODE = "balloon";
@@ -125,6 +122,34 @@ public class LineWebhookController {
 
         // ยิง Flex Message ต้อนรับไปหาลูกค้า
         lineMessageService.sendWelcomeCard(lineUserId);
+    }
+
+    // ==========================================
+    // 🏠 บอทถูกเชิญเข้ากลุ่ม → ตอบเลขกลุ่มให้ทันที (เอาไปใส่ ADMIN_MAIN_GROUP_ID / ADMIN_PANIC_GROUP_ID ใน .env)
+    // reply ฟรี ไม่กินโควตา · ห้องแชทหลายคน (room) ไม่มี groupId → ไม่ตอบ
+    // ==========================================
+    @EventMapping
+    public void handleJoinEvent(JoinEvent event) {
+        if (!webhookIdempotencyService.markAsProcessed(event.webhookEventId())) {
+            return;
+        }
+        if (event.source() instanceof GroupSource groupSource) {
+            log.info("🏠 บอทถูกเชิญเข้ากลุ่ม: {}", groupSource.groupId());
+            reply(new ReplyMessageRequest(event.replyToken(),
+                    List.of(new TextMessage("สวัสดีครับ 👋 บอทเข้ากลุ่มเรียบร้อย\n\n" + groupIdMessage(groupSource.groupId()))), false));
+        }
+    }
+
+    /** ข้อความบอกเลขกลุ่ม + บอกว่าเอาไปใส่ตัวแปรไหน (ใช้ทั้งตอนเข้ากลุ่ม และคำสั่ง /groupid) */
+    String groupIdMessage(String groupId) {
+        String status = groupId.equals(botProfile.mainGroupId()) ? "\n\n✅ กลุ่มนี้คือกลุ่มแอดมินหลักของบอทอยู่แล้ว"
+                : groupId.equals(botProfile.panicGroupId()) ? "\n\n✅ กลุ่มนี้คือกลุ่มเคสลูกค้าขอคุยกับแอดมินอยู่แล้ว"
+                : "";
+        return "Group ID ของกลุ่มนี้คือ:\n" + groupId
+                + "\n\nนำไปใส่ใน .env แล้ว restart บอท:"
+                + "\n• กลุ่มรับการ์ดอนุมัติ/แจ้งเตือน → ADMIN_MAIN_GROUP_ID=" + groupId
+                + "\n• (ไม่บังคับ) กลุ่มเคสลูกค้าขอคุยกับแอดมิน → ADMIN_PANIC_GROUP_ID=" + groupId
+                + status;
     }
 
     // ==========================================
@@ -166,9 +191,7 @@ public class LineWebhookController {
             if (event.message() instanceof TextMessageContent txtMsg && txtMsg.text().trim().equalsIgnoreCase("/groupid")) {
                 String groupId = groupSource.groupId();
                 log.info("🎯 มีการเรียกดู Group ID: {}", groupId);
-                reply(new ReplyMessageRequest(
-                        replyToken, List.of(new TextMessage("Group ID ของกลุ่มนี้คือ:\n" + groupId)), false
-                ));
+                reply(new ReplyMessageRequest(replyToken, List.of(new TextMessage(groupIdMessage(groupId))), false));
             } else {
                 log.info("🤫 ได้รับข้อความจากกลุ่มแอดมิน บอทจะไม่อ่านและไม่ตอบกลับ");
             }
@@ -273,7 +296,7 @@ public class LineWebhookController {
         // ⚠️ ยกเว้นข้อความจากปุ่มริชเมนู (เช่น "คุยกับแอดมิน") — ปุ่มนั้นทางร้านต้องการให้พาเข้า
         //    flow ปกติ (ตอบด้วยการ์ดต้อนรับให้เลือกบริการ) ไม่ใช่เรียกแอดมินทันที
         //    ถ้าไม่ยกเว้น จะโดน regex คำว่า "แอดมิน" ดักไปก่อนตั้งแต่ตรงนี้
-        boolean isPanic = !ChatFlowManager.isWelcomeMenuTrigger(userMessage)
+        boolean isPanic = !botProfile.isWelcomeMenuTrigger(userMessage)
                 && msg.matches(".*(แอดมิน|ติดต่อแอดมิน|คุยกับคน|อ่านดีๆ|บอท|บอกไปแล้ว|ไม่รู้เรื่อง|อะไรเนี่ย).*");
 
         if (isPanic) {
@@ -293,7 +316,7 @@ public class LineWebhookController {
             // แจ้งเตือนแอดมินในกลุ่มเดียวกับเคสของ flow และบอกด้วยว่าลูกค้าค้างอยู่บริการไหน สเต็ปไหน
             // แอดมินจะได้รู้บริบททันทีว่าต้องคุยต่อเรื่องผ่อนบอลลูน หรือจำนำ iCloud
             lineMessageService.sendEmergencyCard(
-                    PANIC_ADMIN_GROUP_ID,
+                    botProfile.panicGroupId(),   // ลูกค้าขอคุยกับคนโดยตรง — แยกจากกลุ่มของ flow ได้ (ADMIN_PANIC_GROUP_ID)
                     pendingService != null && !pendingService.isBlank() ? pendingService : "ติดต่อทั่วไป",
                     toServiceCode(pendingService),
                     customerName,

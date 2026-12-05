@@ -1,0 +1,72 @@
+{
+  "type": "bubble",
+  "size": "mega",
+  "header": {
+    "type": "box",
+    "layout": "vertical",
+    "contents": [
+      {
+        "type": "text",
+        "text": "📱 ไอโฟนแลกเงิน",
+        "weight": "bold",
+        "size": "xl",
+        "color": "#FFFFFF"
+      },
+      {
+        "type": "text",
+        "text": "ใช้แค่บัตรประชาชนใบเดียว · ไม่เช็คบูโร",
+        "size": "xs",
+        "color": "#D1FAE5",
+        "margin": "sm",
+        "wrap": true
+      }
+    ],
+    "paddingAll": "18px",
+    "backgroundColor": "#047857"
+  },
+  "body": {
+    "type": "box",
+    "layout": "vertical",
+    "contents": [
+      {
+        "type": "text",
+        "text": "สวัสดีครับคุณลูกค้า 🙏✨",
+        "weight": "bold",
+        "size": "lg",
+        "color": "#1F2937",
+        "wrap": true
+      },
+      {
+        "type": "text",
+        "text": "ยินดีต้อนรับสู่ ไอโฟนแลกเงิน ครับ กดปุ่มด้านล่างเพื่อเริ่มประเมินเครื่องได้เลยครับ 👇",
+        "wrap": true,
+        "color": "#4B5563",
+        "size": "sm",
+        "margin": "sm"
+      }
+    ],
+    "paddingAll": "16px",
+    "backgroundColor": "#FFFFFF"
+  },
+  "footer": {
+    "type": "box",
+    "layout": "vertical",
+    "spacing": "sm",
+    "contents": [
+      {
+        "type": "button",
+        "style": "primary",
+        "height": "md",
+        "action": {
+          "type": "message",
+          "label": "📱 ไอโฟนแลกเงิน",
+          "text": "สนใจไอโฟนแลกเงิน"
+        },
+        "color": "#047857"
+      }
+    ],
+    "paddingAll": "16px",
+    "paddingTop": "4px",
+    "backgroundColor": "#FFFFFF"
+  }
+}

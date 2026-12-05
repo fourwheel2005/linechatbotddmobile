@@ -65,7 +65,7 @@ class IcloudFlowServiceTests {
         expectPhotoCheckCard = false;
 
         service = new IcloudFlowService(userStateRepository, lineMessageService, aiDataExtractorService,
-                aiScreeningService, lineProfileService);
+                aiScreeningService, lineProfileService, com.example.linechatbotddmobile.config.BotProfile.legacy());
     }
 
     @AfterEach

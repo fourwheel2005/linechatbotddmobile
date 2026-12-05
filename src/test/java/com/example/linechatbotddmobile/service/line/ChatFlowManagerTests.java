@@ -1,5 +1,6 @@
 package com.example.linechatbotddmobile.service.line;
 
+import com.example.linechatbotddmobile.config.BotProfile;
 import com.example.linechatbotddmobile.entity.UserState;
 import com.example.linechatbotddmobile.repository.ChatHistoryRepository;
 import com.example.linechatbotddmobile.repository.UserStateRepository;
@@ -62,14 +63,19 @@ class ChatFlowManagerTests {
         when(icloudHandler.processMessage(any(UserState.class), anyString())).thenReturn(ICLOUD_REPLY);
         when(aiChatService.generateResponse(anyString(), anyString())).thenReturn("คำตอบจาก AI");
 
-        manager = new ChatFlowManager(
+        manager = newManager(BotProfile.legacy());
+    }
+
+    private ChatFlowManager newManager(BotProfile profile) {
+        return new ChatFlowManager(
                 userStateRepository,
                 List.of(balloonHandler, icloudHandler),
                 aiChatService,
                 chatHistoryRepository,
                 lineMessageService,
                 userStateService,
-                conversationLockService
+                conversationLockService,
+                profile
         );
     }
 
@@ -267,12 +273,12 @@ class ChatFlowManagerTests {
     @Test
     void onlyExactRichMenuTextCountsAsWelcomeTrigger() {
         // ปุ่ม "คุยกับแอดมิน" (ช่อง F ของริชเมนู) ตั้งค่าให้ส่งข้อความ "ทันใจทันใช้" — ดักที่ข้อความนี้
-        assertThat(ChatFlowManager.isWelcomeMenuTrigger("ทันใจทันใช้")).isTrue();
-        assertThat(ChatFlowManager.isWelcomeMenuTrigger(" ทันใจทันใช้ ")).isTrue();
+        assertThat(manager.isWelcomeMenuTrigger("ทันใจทันใช้")).isTrue();
+        assertThat(manager.isWelcomeMenuTrigger(" ทันใจทันใช้ ")).isTrue();
         // ลูกค้าพิมพ์ขอคุยกับคนเอง ต้องไม่ถูกกลืน ให้ไปเข้า panic mode ตามเดิม
-        assertThat(ChatFlowManager.isWelcomeMenuTrigger("ขอคุยกับแอดมินหน่อยครับ")).isFalse();
-        assertThat(ChatFlowManager.isWelcomeMenuTrigger("แอดมินครับ")).isFalse();
-        assertThat(ChatFlowManager.isWelcomeMenuTrigger(null)).isFalse();
+        assertThat(manager.isWelcomeMenuTrigger("ขอคุยกับแอดมินหน่อยครับ")).isFalse();
+        assertThat(manager.isWelcomeMenuTrigger("แอดมินครับ")).isFalse();
+        assertThat(manager.isWelcomeMenuTrigger(null)).isFalse();
     }
 
     @Test
@@ -333,5 +339,74 @@ class ChatFlowManagerTests {
         org.mockito.ArgumentCaptor<UserState> fresh = org.mockito.ArgumentCaptor.forClass(UserState.class);
         verify(userStateRepository).save(fresh.capture());
         assertThat(fresh.getValue().getIdleNudgeSent()).isFalse();
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // OA ไอโฟนแลกเงิน (BOT_PROFILE=exchange) — ผ่อนบอลลูนอย่างเดียว flow เดิมทุกจุด
+    // ══════════════════════════════════════════════════════════
+
+    private static final String EXCHANGE_GROUP = "Cexchange0000000000000000000000000";
+
+    private ChatFlowManager exchangeManager() {
+        return newManager(BotProfile.of("exchange", EXCHANGE_GROUP, "", ""));
+    }
+
+    @Test
+    void exchangeButtonStartsBalloonScreeningEvenWhileBotIsPaused() {
+        UserState userState = givenState("ADMIN_MODE", "ผ่อนบอลลูน");
+
+        String reply = exchangeManager().handleTextMessage(USER_ID, "สนใจไอโฟนแลกเงิน");
+
+        assertThat(reply).isEqualTo(BALLOON_REPLY);
+        assertThat(userState.getCurrentState()).isEqualTo("STEP_1_INFO");
+        assertThat(userState.getServiceName()).isEqualTo("ผ่อนบอลลูน");
+        verify(icloudHandler, never()).processMessage(any(UserState.class), anyString());
+    }
+
+    @Test
+    void exchangeOaNeverEntersIcloudFlow() {
+        ChatFlowManager exchange = exchangeManager();
+        UserState userState = givenState(null, null);
+
+        // ปุ่มจำนำ iCloud ของการ์ดร้านทันใจ (เผื่อลูกค้าพิมพ์ตาม) → เข้าบอลลูน ("สนใจ…") ไม่ใช่จำนำ iCloud
+        assertThat(exchange.handleTextMessage(USER_ID, "สนใจจำนำ iCloud")).isEqualTo(BALLOON_REPLY);
+        assertThat(userState.getServiceName()).isEqualTo("ผ่อนบอลลูน");
+
+        // พิมพ์ขอจำนำเอง (ไม่ใช่คำสนใจ) → AI ตอบ (prompt ของ OA นี้บอกว่าไม่มีจำนำ iCloud) ไม่เปิด flow จำนำ
+        givenState(null, null);
+        assertThat(exchange.handleTextMessage(USER_ID, "อยากจำนำไอคลาวด์ครับ")).isEqualTo("คำตอบจาก AI");
+        verify(icloudHandler, never()).processMessage(any(UserState.class), anyString());
+    }
+
+    @Test
+    void exchangeWelcomeTriggerIsTheExchangeWord() {
+        ChatFlowManager exchange = exchangeManager();
+        assertThat(exchange.isWelcomeMenuTrigger("ไอโฟนแลกเงิน")).isTrue();
+        assertThat(exchange.isWelcomeMenuTrigger(" ไอโฟนแลกเงิน ")).isTrue();
+        assertThat(exchange.isWelcomeMenuTrigger("ทันใจทันใช้")).isFalse();   // ปุ่มริชเมนูของอีก OA
+
+        UserState userState = givenState("STEP_4_AGE", "ผ่อนบอลลูน");
+        assertThat(exchange.handleTextMessage(USER_ID, "ไอโฟนแลกเงิน")).isNull();
+        verify(lineMessageService).sendWelcomeCard(USER_ID);
+        assertThat(userState.getCurrentState()).isEqualTo("STEP_4_AGE");
+    }
+
+    @Test
+    void exchangeAiHandoverCardGoesToExchangeAdminGroup() {
+        givenState(null, null);
+        when(aiChatService.generateResponse(anyString(), anyString())).thenReturn("ขออภัยครับ เดี๋ยวแอดมินดูแลต่อ [CALL_ADMIN]");
+
+        String reply = exchangeManager().handleTextMessage(USER_ID, "ส่งของต่างประเทศได้ไหม");
+
+        assertThat(reply).doesNotContain("[CALL_ADMIN]");
+        verify(lineMessageService).sendEmergencyCard(Mockito.eq(EXCHANGE_GROUP), anyString(), anyString(), anyString(), Mockito.eq(USER_ID), anyString());
+    }
+
+    @Test
+    void extraWelcomeTriggersFromEnv() {
+        ChatFlowManager m = newManager(BotProfile.of("default", "", "", " เมนูหลัก , ทักแอดมิน "));
+        assertThat(m.isWelcomeMenuTrigger("ทันใจทันใช้")).isTrue();
+        assertThat(m.isWelcomeMenuTrigger("เมนูหลัก")).isTrue();
+        assertThat(m.isWelcomeMenuTrigger("ทักแอดมิน")).isTrue();
     }
 }

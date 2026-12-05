@@ -52,7 +52,8 @@ class BalloonFlowServiceTests {
                 lineMessageService,
                 aiDataExtractorService,
                 aiScreeningService,
-                lineProfileService
+                lineProfileService,
+                com.example.linechatbotddmobile.config.BotProfile.legacy()
         );
     }
 

@@ -5,6 +5,31 @@
 
 ---
 
+## 2026-12-05 — OA "ไอโฟนแลกเงิน": โค้ดชุดเดียว 2 OA (BOT_PROFILE=exchange) + เลขกลุ่มแอดมินจาก .env
+
+### โจทย์
+ริชเมนูของอีก OA ยิงลิงก์มา OA ใหม่ "ไอโฟนแลกเงิน" → การ์ด Flex ปุ่ม "ไอโฟนแลกเงิน" → คัดกรองผ่อนบอลลูน
+flow / เรทราคา / ข้อความ / ChatGPT / การ์ดอนุมัติ เหมือนเดิมทุกจุด · ไม่มีจำนำ iCloud · บอทร้านทันใจเดิมต้องเหมือนเดิม
+token/secret ร้านใส่ .env บน cloud เอง · เชิญบอทเข้ากลุ่ม/พิมพ์ /groupid แล้วได้เลขกลุ่มไปใส่ .env
+
+### ตัดสินใจ
+deploy service ที่ 2 จาก repo เดียวกัน (ไม่ fork) — แก้ flow ที่เดียวได้ทั้งสองบอท · DB แยก (สถานะลูกค้าต่อ OA ไม่ปนกัน)
+ไม่ทำ 1 service รับ 2 OA เพราะทุกจุดที่ส่งข้อความต้องรู้ว่าส่งผ่าน OA ไหน (เสี่ยงกระทบบอทเดิม)
+
+### สิ่งที่ทำ
+- config/BotProfile (ใหม่): BOT_PROFILE default|exchange (พิมพ์ผิด = ล้มตอน start) · ADMIN_MAIN_GROUP_ID / ADMIN_PANIC_GROUP_ID
+  default ไม่ตั้ง = กลุ่มเดิมใน AdminGroup (บอทเดิมไม่ต้องตั้งอะไร) · exchange ไม่ตั้ง = ไม่มีกลุ่ม (ไม่ยืมกลุ่มร้านทันใจ — บอทอีก OA ไม่ได้อยู่ในนั้น) + log ERROR บอกวิธีหาเลข · panic ไม่ตั้ง = ใช้กลุ่มหลัก
+  ข้อความเปิดการ์ดต้อนรับ: default "ทันใจทันใช้" / exchange "ไอโฟนแลกเงิน" + WELCOME_MENU_TRIGGERS
+- AdminGroup.MAIN/PANIC ที่ฝังในโค้ด 4 ไฟล์ → BotProfile (Balloon/Icloud flow, ChatFlowManager, controller)
+- ChatFlowManager: ปุ่ม "สนใจไอโฟนแลกเงิน" = เริ่มบอลลูนเหมือนปุ่ม "สนใจผ่อนบอลลูน" (รับแม้ ADMIN_MODE) · exchange: ปิดปุ่ม/คำขอจำนำ iCloud (ข้อความไหลตามทางปกติ "สนใจ…" = บอลลูน) · welcome trigger เป็น instance (จาก profile)
+- controller: JoinEvent → reply เลขกลุ่ม + ชื่อตัวแปร .env (reply ฟรี) · /groupid ข้อความเดียวกัน + บอกถ้ากลุ่มนี้ตั้งไว้แล้ว · panic → panicGroupId
+- LineMessageService: การ์ดต้อนรับ exchange (flex/welcome_card_exchange.json ปุ่มเดียว ไม่มีโลโก้ทันใจ) + fallback text ของ OA นั้น · กันการ์ดต้อนรับซ้ำต่อคน 30 วิ (ลูกค้าใหม่กดลิงก์ oaMessage = follow + ข้อความ "ไอโฟนแลกเงิน" แทบพร้อมกัน → การ์ดซ้อน) — มีผลกับบอทเดิมด้วย (follow + กดริชเมนูใน 30 วิ ได้การ์ดใบเดียว) · push ไม่มีผู้รับ (ยังไม่ตั้งกลุ่ม) = log ERROR ไม่ยิง LINE
+- AiChatService: base-system-prompt บรรทัดบริการ → {{SERVICE_LIST}} · default ได้ข้อความเดิมทุกตัวอักษร (เทสต์ล็อก) · exchange: บอลลูนอย่างเดียว ห้ามแนะนำจำนำ iCloud
+- application.yaml app.bot.profile / app.admin.* / app.welcome-card.extra-triggers · docs/exchange-oa.md (ขั้นตั้งค่า LINE Developers/OA Manager/env/เลขกลุ่ม/ลิงก์ริชเมนู)
+
+### ไม่ได้แก้ (พบระหว่างทดสอบ)
+Spring AI retry: OpenAI ตอบ 401 (key ผิด/หมดอายุ) ยัง retry ต่อเนื่อง (นับถึง 4+ ใน ~30 วิ) และถือ lock ของลูกค้าคนนั้น → ข้อความถัดไปของลูกค้าค้างหลายนาที · ของเดิม ไม่เกี่ยวกับงานนี้ (key จริงไม่เกิด) — ควรตั้ง spring.ai.retry ไม่ retry 4xx แยกงาน
+
 ## 2026-11-18 — เปลี่ยนตารางราคาเป็นเรท "ลูกค้าเก่า" (iphone_old_customer_installment_prices.csv)
 
 ### Requirement

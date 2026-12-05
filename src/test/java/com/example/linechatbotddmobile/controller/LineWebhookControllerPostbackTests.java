@@ -45,7 +45,8 @@ class LineWebhookControllerPostbackTests {
                 Mockito.mock(LineProfileService.class),
                 Mockito.mock(WebhookIdempotencyService.class),
                 userStateService,
-                new UserConversationLockService());
+                new UserConversationLockService(),
+                com.example.linechatbotddmobile.config.BotProfile.legacy());
     }
 
     @AfterEach
@@ -271,5 +272,46 @@ class LineWebhookControllerPostbackTests {
         state.setPreviousState(previousState);
         state.setServiceName(serviceName);
         return state;
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // เลขกลุ่มสำหรับ .env (ตอนบอทเข้ากลุ่ม + คำสั่ง /groupid)
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void groupIdMessageTellsWhichEnvVariableToSet() {
+        String msg = controller.groupIdMessage("Cabc123");
+        assertThat(msg).contains("Cabc123")
+                .contains("ADMIN_MAIN_GROUP_ID=Cabc123")
+                .contains("ADMIN_PANIC_GROUP_ID=Cabc123")
+                .doesNotContain("✅");
+        // กลุ่มที่ตั้งไว้แล้ว → บอกว่าใช้อยู่
+        assertThat(controller.groupIdMessage(com.example.linechatbotddmobile.config.AdminGroup.MAIN_GROUP_ID))
+                .contains("✅ กลุ่มนี้คือกลุ่มแอดมินหลักของบอทอยู่แล้ว");
+    }
+
+    @Test
+    void joiningAGroupRepliesWithTheGroupId() {
+        MessagingApiClient client = Mockito.mock(MessagingApiClient.class);
+        WebhookIdempotencyService idem = Mockito.mock(WebhookIdempotencyService.class);
+        when(idem.markAsProcessed(any())).thenReturn(true);
+        when(client.replyMessage(any())).thenReturn(new java.util.concurrent.CompletableFuture<>());
+        LineWebhookController c = new LineWebhookController(chatFlowManager, client, repository, lineMessageService,
+                Mockito.mock(LineProfileService.class), idem, userStateService, new UserConversationLockService(),
+                com.example.linechatbotddmobile.config.BotProfile.of("exchange", "", "", ""));
+
+        com.linecorp.bot.webhook.model.JoinEvent join = Mockito.mock(com.linecorp.bot.webhook.model.JoinEvent.class);
+        when(join.webhookEventId()).thenReturn("ev-1");
+        when(join.replyToken()).thenReturn("rt-1");
+        when(join.source()).thenReturn(new com.linecorp.bot.webhook.model.GroupSource("Cnewgroup", "Uinviter"));
+
+        c.handleJoinEvent(join);
+
+        org.mockito.ArgumentCaptor<com.linecorp.bot.messaging.model.ReplyMessageRequest> r =
+                org.mockito.ArgumentCaptor.forClass(com.linecorp.bot.messaging.model.ReplyMessageRequest.class);
+        verify(client).replyMessage(r.capture());
+        assertThat(r.getValue().replyToken()).isEqualTo("rt-1");
+        String text = ((com.linecorp.bot.messaging.model.TextMessage) r.getValue().messages().get(0)).text();
+        assertThat(text).contains("Cnewgroup").contains("ADMIN_MAIN_GROUP_ID=Cnewgroup");
     }
 }

@@ -28,7 +28,7 @@ class IcloudPhotoCheckCardTests {
 
     @BeforeEach
     void setUp() throws Exception {
-        service = new LineMessageService(Mockito.mock(MessagingApiClient.class), objectMapper);
+        service = new LineMessageService(Mockito.mock(MessagingApiClient.class), objectMapper, com.example.linechatbotddmobile.config.BotProfile.legacy());
         ReflectionTestUtils.setField(service, "icloudPhotoCheckCardTemplate", new ClassPathResource("flex/icloud_photo_check_card.json"));
         ReflectionTestUtils.setField(service, "adminApprovalCardTemplate", new ClassPathResource("flex/admin_approval_card.json"));
         ReflectionTestUtils.setField(service, "emergencyCardTemplate", new ClassPathResource("flex/emergency_card.json"));
