@@ -55,10 +55,10 @@ public class LineMessageService {
 
     private String welcomeCardJsonCache;
 
-    // 📱 ปุ่ม "ผ่อนบอลลูน" บนการ์ดต้อนรับ — ร้านสั่งปิดไว้ระหว่างปรับปรุงบอลลูน (เหลือแต่ปุ่มจำนำ iCloud)
+    // 📱 ปุ่ม "ผ่อนบอลลูน" บนการ์ดต้อนรับ — เปิดอยู่ตามปกติ
+    // ปิดชั่วคราว (เช่นระหว่างปรับปรุงบอลลูน): ตั้ง WELCOME_BALLOON_BUTTON_ENABLED=false แล้ว restart (ไม่ต้องแก้ JSON)
     // ปิดแค่ "ปุ่ม" เท่านั้น: ลูกค้าพิมพ์ "สนใจผ่อน" หรือกดปุ่มบนการ์ดเก่ายังเข้า flow บอลลูนได้ตามปกติ
-    // เปิดคืน: ตั้ง WELCOME_BALLOON_BUTTON_ENABLED=true แล้ว restart (ไม่ต้องแก้ JSON)
-    @Value("${app.welcome-card.balloon-button-enabled:false}")
+    @Value("${app.welcome-card.balloon-button-enabled:true}")
     private boolean welcomeBalloonButtonEnabled;
 
     static final String BALLOON_BUTTON_TEXT = "สนใจผ่อนบอลลูน";
