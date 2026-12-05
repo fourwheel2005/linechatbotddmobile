@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-12-05 — เปลี่ยนชื่อบอทเป็น "น้องดีดี"
+
+- grep ทั้ง repo: "น้องทันใจ" เหลือ 0 จุด · "น้องดีดี" 27 จุด
+- `./gradlew test` ผ่านครบ 178 เทสต์ (ไม่มีเทสต์ที่ยืนยันข้อความชื่อเดิม)
+- repo เว็บ (backend/frontend) ไม่มีคำว่า "น้องทันใจ"
+
+---
+
 ## 2026-12-05 — OA ไอโฟนแลกเงิน (BOT_PROFILE=exchange) — ผลทดสอบ
 - ก่อนแก้ 160 ผ่าน · หลังแก้ 178 ผ่าน 0 fail (เทสต์เดิมแก้แค่ constructor ใส่ BotProfile.legacy())
 - ใหม่: BotProfileTests 4 (ไม่ตั้ง = เดิมทุกค่า · ย้ายกลุ่ม default ผ่าน env · exchange ใช้แค่กลุ่มของตัวเอง/panic ตามหลัก/ไม่ตั้ง = null · พิมพ์ profile ผิด = ล้ม) · ChatFlowManagerTests +5 (ปุ่มแลกเงินเริ่มบอลลูนแม้ ADMIN_MODE · exchange ไม่เข้า iCloud ทั้งปุ่มและพิมพ์ · trigger "ไอโฟนแลกเงิน" ไม่ใช่ "ทันใจทันใช้" · การ์ด AI ส่งต่อแอดมินเข้ากลุ่ม exchange · trigger เพิ่มจาก env) · ExchangeWelcomeCardTests 5 (ปุ่มเดียวส่ง "สนใจไอโฟนแลกเงิน" ไม่มีคำจำนำ/iCloud · JSON เป็น Flex ที่ SDK อ่านได้ · ร้านทันใจยังได้การ์ดเดิม · ซ้ำใน 30 วิ ข้าม คนอื่นไม่โดน · กลุ่มว่าง = ไม่ยิง LINE) · AiChatServicePromptTests 2 (default = บรรทัดเดิมทุกตัวอักษร · exchange ไม่มีจำนำ) · controller +2 (ข้อความเลขกลุ่ม + บอกตัวแปร · JoinEvent ตอบเลขกลุ่มด้วย replyToken)

@@ -116,9 +116,9 @@ public class BalloonFlowService implements ServiceFlowHandler {
             lineMessageService.sendEmergencyCard(botProfile.mainGroupId(), getServiceName(), "balloon", getCustomerName(userId), userId, "ลูกค้าต้องการคุยกับแอดมินนุด🫶🏻🥳💵");
 
             if (isBusinessHours()) {
-                return "รับทราบครับ น้องทันใจขออภัยในความไม่สะดวกนะครับ 🙏 เดี๋ยวแอดมินรีบเข้ามาดูแลเคสนี้ให้ทันที รบกวนรอสักครู่นะครับ ⏳";
+                return "รับทราบครับ น้องดีดีขออภัยในความไม่สะดวกนะครับ 🙏 เดี๋ยวแอดมินรีบเข้ามาดูแลเคสนี้ให้ทันที รบกวนรอสักครู่นะครับ ⏳";
             } else {
-                return "รับทราบครับ น้องทันใจขออภัยในความไม่สะดวกนะครับ 🙏 แต่ตอนนี้อยู่นอกเวลาทำการ (เปิด 08:30 - 19:00 น.) พรุ่งนี้เช้าแอดมินตัวจริงจะรีบมาดูแลเคสนี้ให้นะครับ ⏳💤";
+                return "รับทราบครับ น้องดีดีขออภัยในความไม่สะดวกนะครับ 🙏 แต่ตอนนี้อยู่นอกเวลาทำการ (เปิด 08:30 - 19:00 น.) พรุ่งนี้เช้าแอดมินตัวจริงจะรีบมาดูแลเคสนี้ให้นะครับ ⏳💤";
             }
         }
 
@@ -130,7 +130,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
             case "STEP_1_INFO": // เริ่มต้น → ถามรุ่น
                 // ══════════════════════════════════════════════════════════
                 userState.setCurrentState("STEP_2_CAPACITY");
-                responseMessage = "สวัสดีครับ 🙏😊 น้องทันใจยินดีให้บริการผ่อนบอลลูนครับ ขออนุญาตสอบถามข้อมูลเบื้องต้นนะครับ\n" +
+                responseMessage = "สวัสดีครับ 🙏😊 น้องดีดียินดีให้บริการผ่อนบอลลูนครับ ขออนุญาตสอบถามข้อมูลเบื้องต้นนะครับ\n" +
                 "👉 ลูกค้าใช้ไอโฟน **รุ่นไหน** ครับ? (เช่น 13 Pro Max, 15 Pro, 16)";
                 break;
 
@@ -147,7 +147,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 String extractedModel = IphoneModelResolver.resolve(modelData.deviceModel(), msg);
 
                 if (extractedModel == null || "unknown".equalsIgnoreCase(extractedModel)) {
-                    responseMessage = handleRetryLogic(userState, userId, msg, "บอทสกัดรุ่นโทรศัพท์ไม่ได้", "น้องทันใจยังไม่ทราบรุ่นเลยครับ 😅 รบกวนแจ้ง 'รุ่นไอโฟน' เช่น 13 Pro Max หรือ 15 Pro อีกครั้งนะครับ 📱");
+                    responseMessage = handleRetryLogic(userState, userId, msg, "บอทสกัดรุ่นโทรศัพท์ไม่ได้", "น้องดีดียังไม่ทราบรุ่นเลยครับ 😅 รบกวนแจ้ง 'รุ่นไอโฟน' เช่น 13 Pro Max หรือ 15 Pro อีกครั้งนะครับ 📱");
                     break;
                 }
 
@@ -189,7 +189,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 String extractedProvince = provData.province();
 
                 if (extractedProvince == null || "unknown".equalsIgnoreCase(extractedProvince)) {
-                    responseMessage = handleRetryLogic(userState, userId, msg, "บอทสกัดชื่อจังหวัดไม่ได้", "รบกวนแจ้งจังหวัดที่ลูกค้าอยู่ให้น้องทันใจอีกครั้งนะครับ 📍 (เช่น ชลบุรี, กรุงเทพ)");
+                    responseMessage = handleRetryLogic(userState, userId, msg, "บอทสกัดชื่อจังหวัดไม่ได้", "รบกวนแจ้งจังหวัดที่ลูกค้าอยู่ให้น้องดีดีอีกครั้งนะครับ 📍 (เช่น ชลบุรี, กรุงเทพ)");
                     break;
                 }
 
@@ -211,7 +211,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 }
 
                 if (extractedAge == null || extractedAge == 0) {
-                    responseMessage = handleRetryLogic(userState, userId, msg, "บอทสกัดอายุไม่ได้", "รบกวนระบุตัวเลขอายุให้น้องทันใจหน่อยนะครับ (เช่น 25)");
+                    responseMessage = handleRetryLogic(userState, userId, msg, "บอทสกัดอายุไม่ได้", "รบกวนระบุตัวเลขอายุให้น้องดีดีหน่อยนะครับ (เช่น 25)");
                     break;
                 }
 
@@ -232,7 +232,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 userState.setRetryCount(0);
                 userState.setCurrentState("STEP_6_FACEID");
                 responseMessage = "อายุ " + extractedAge + " ปี รับทราบครับ 👍\n\n" +
-                        "ถัดไปน้องทันใจขอเช็คประวัติเครื่องหน่อยครับ 🔍\n" +
+                        "ถัดไปน้องดีดีขอเช็คประวัติเครื่องหน่อยครับ 🔍\n" +
                         "👉 เครื่องเคยแกะซ่อม หรือเปลี่ยนชิ้นส่วนใดๆ มาไหมครับ?";
                 break;
 
@@ -252,7 +252,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                     break;
                 }
                 if (repairAns == ScreeningAnswer.UNCLEAR) {
-                    responseMessage = handleRetryLogic(userState, userId, msg, "ลูกค้าตอบประวัติการซ่อมไม่ชัดเจน", "รบกวนตอบให้น้องทันใจชัดเจนอีกนิดครับ เช่น 'ไม่เคยแกะเลยครับ' หรือ 'เคยเปลี่ยนแบตครับ'");
+                    responseMessage = handleRetryLogic(userState, userId, msg, "ลูกค้าตอบประวัติการซ่อมไม่ชัดเจน", "รบกวนตอบให้น้องดีดีชัดเจนอีกนิดครับ เช่น 'ไม่เคยแกะเลยครับ' หรือ 'เคยเปลี่ยนแบตครับ'");
                     break;
                 }
 
@@ -277,7 +277,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                     break;
                 }
                 if (faceIdAns == ScreeningAnswer.UNCLEAR) {
-                    responseMessage = handleRetryLogic(userState, userId, msg, "ลูกค้าตอบเรื่อง Face ID ไม่ชัดเจน", "รบกวนตอบให้น้องทันใจทราบชัดๆ นิดนึงครับ เช่น 'ปกติครับ' หรือ 'สแกนไม่ได้ค่ะ'");
+                    responseMessage = handleRetryLogic(userState, userId, msg, "ลูกค้าตอบเรื่อง Face ID ไม่ชัดเจน", "รบกวนตอบให้น้องดีดีทราบชัดๆ นิดนึงครับ เช่น 'ปกติครับ' หรือ 'สแกนไม่ได้ค่ะ'");
                     break;
                 }
 
@@ -316,7 +316,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 responseMessage = "ผ่านการตรวจสอบเบื้องต้นเรียบร้อยครับ 🎉✅\n\n" +
                         "เพื่อให้แอดมินประเมินสภาพภายนอกได้ชัดเจน รบกวนลูกค้า:\n" +
                         "📸 **ถ่ายรูปรอบเครื่อง 4-5 รูป** (หน้า-หลัง-ข้าง)\n" +
-                        "ส่งมาให้น้องทันใจดูสภาพหน่อยครับ\n" +
+                        "ส่งมาให้น้องดีดีดูสภาพหน่อยครับ\n" +
                         "🪞 ลูกค้าที่มีมือถือเครื่องเดียว ถ่ายผ่านกระจกเงาได้เลยครับ (ดูวิธีตามรูปคู่มือที่แนบให้ด้านบนได้เลยครับ)✨";
                 break;
 
@@ -324,7 +324,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
             case "STEP_9_SETTINGS_PHOTO": // รับรูปรอบเครื่อง → ส่ง Flex ให้แอดมินตรวจ
                 // ══════════════════════════════════════════════════════════
                 if (msg.equals("[รูปภาพ]")) {
-                    responseMessage =  "น้องทันใจได้รับรูปแล้วครับ 📸 ทยอยส่งมาให้ครบ 4-5 รูปได้เลยนะครับ\n" +
+                    responseMessage =  "น้องดีดีได้รับรูปแล้วครับ 📸 ทยอยส่งมาให้ครบ 4-5 รูปได้เลยนะครับ\n" +
                             "(หากส่งครบแล้ว รบกวนพิมพ์บอกแอดมินว่า **'ครบแล้ว'** ด้วยนะครับ ✨)";
                     break;
                 }
@@ -332,7 +332,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 boolean isImageBatchReceived = msg.contains("ครบ") || msg.contains("ส่งแล้ว") || msg.contains("เรียบร้อย");
 
                 if (!isImageBatchReceived) {
-                    responseMessage = handleRetryLogic(userState, userId, msg, "ลูกค้าพิมพ์ข้อความอื่นแทนที่จะส่งรูปครบแล้ว", "น้องทันใจกำลังรอรูปรอบเครื่องอยู่นะครับ 📸\n(หากส่งรูปครบแล้ว พิมพ์บอกแอดมินว่า **'ครบแล้ว'** ได้เลยครับ ✨)");
+                    responseMessage = handleRetryLogic(userState, userId, msg, "ลูกค้าพิมพ์ข้อความอื่นแทนที่จะส่งรูปครบแล้ว", "น้องดีดีกำลังรอรูปรอบเครื่องอยู่นะครับ 📸\n(หากส่งรูปครบแล้ว พิมพ์บอกแอดมินว่า **'ครบแล้ว'** ได้เลยครับ ✨)");
                     break;
                 }
 
@@ -368,7 +368,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
             case "STEP_10_NAME": // รับรูปหน้าตั้งค่า → ขอชื่อ
                 // ══════════════════════════════════════════════════════════
                 if (!msg.equals("[รูปภาพ]")) {
-                    responseMessage =  handleRetryLogic(userState, userId, msg, "ลูกค้าไม่ยอมส่งรูปหน้าตั้งค่า", "น้องทันใจกำลังรอรูปแคปหน้าจอตั้งค่าอยู่นะครับ 📸 รบกวนลูกค้าส่งเป็นรูปภาพเข้ามาให้หน่อยนะครับ 🙏");
+                    responseMessage =  handleRetryLogic(userState, userId, msg, "ลูกค้าไม่ยอมส่งรูปหน้าตั้งค่า", "น้องดีดีกำลังรอรูปแคปหน้าจอตั้งค่าอยู่นะครับ 📸 รบกวนลูกค้าส่งเป็นรูปภาพเข้ามาให้หน่อยนะครับ 🙏");
                     break;
                 }
 
@@ -390,7 +390,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                         "รุ่น: " + userState.getDeviceModel() + " " + userState.getCapacity()
                 );
                 // ลบ if-else อันเก่าออก แล้วใช้บรรทัดนี้แทน
-                responseMessage = getWaitMessage("ได้รับข้อมูลครบถ้วนครับ 📝 น้องทันใจส่งเรื่องให้แอดมินตรวจสอบราคาประเมินและเครดิตให้แล้วครับ");
+                responseMessage = getWaitMessage("ได้รับข้อมูลครบถ้วนครับ 📝 น้องดีดีส่งเรื่องให้แอดมินตรวจสอบราคาประเมินและเครดิตให้แล้วครับ");
                 break;
 
             // ══════════════════════════════════════════════════════════
@@ -508,7 +508,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
             );
 
             // ก่อนบรรทัด return ใน if (currentRetry >= 2)
-            return getWaitMessage("น้องทันใจดูเหมือนจะยังไม่เข้าใจข้อมูลส่วนนี้ 😅 เพื่อความรวดเร็ว น้องขอส่งเรื่องให้แอดมินมาช่วยดูแลเคสนี้ให้นะครับ");
+            return getWaitMessage("น้องดีดีดูเหมือนจะยังไม่เข้าใจข้อมูลส่วนนี้ 😅 เพื่อความรวดเร็ว น้องขอส่งเรื่องให้แอดมินมาช่วยดูแลเคสนี้ให้นะครับ");
         }
 
         // ถ้ายิ่งไม่ครบ 2 ครั้ง ให้บันทึกแต้มสะสม และถามคำถามเดิมซ้ำ

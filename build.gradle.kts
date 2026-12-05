@@ -59,7 +59,7 @@ dependencies {
 	implementation("net.javacrumbs.shedlock:shedlock-spring:5.16.0")
 	implementation("net.javacrumbs.shedlock:shedlock-provider-jdbc-template:5.16.0")
 
-	// 🌟🌟🌟 [เพิ่มใหม่] Spring AI (สำหรับน้องทันใจ) 🌟🌟🌟
+	// 🌟🌟🌟 [เพิ่มใหม่] Spring AI (สำหรับน้องดีดี) 🌟🌟🌟
 	implementation("org.springframework.ai:spring-ai-openai-spring-boot-starter")
 
 	// --- Testing ---
