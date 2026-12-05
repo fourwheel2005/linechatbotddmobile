@@ -435,17 +435,33 @@ public class BalloonFlowService implements ServiceFlowHandler {
 
                 userState.setRetryCount(0);
                 userState.setCurrentState("ADMIN_MODE");
+
+                // 1) สรุปยอดให้ลูกค้าเห็นตัวเลขชัดๆ ก่อน  2) ส่งการ์ดพร้อมปุ่มให้แอดมินเข้ามาทำรายการต่อ
+                int monthlyPayment = selectedModelPrice.paymentFor(selectedMonths);
+                long totalPayment = (long) monthlyPayment * selectedMonths;
+                String device = describeDevice(userState);
+
+                responseMessage = getWaitMessage("สรุปยอดผ่อนบอลลูนครับ 📝\n"
+                        + "📱 รุ่น: " + device + "\n"
+                        + "💰 ยอดรับซื้อ: " + formatBaht(selectedModelPrice.buyPrice()) + " บ.\n"
+                        + "📅 ผ่อน: " + selectedMonths + " เดือน\n"
+                        + "💵 งวดละ: " + formatBaht(monthlyPayment) + " บ.\n"
+                        + "🧾 รวมผ่อนทั้งหมด: " + formatBaht(totalPayment) + " บ.\n\n"
+                        + "เดี๋ยวแอดมินเข้ามาแจ้งเงื่อนไข และขอเอกสารทำสัญญาให้นะครับ");
+
                 lineMessageService.sendSuccessCard(
                         ADMIN_GROUP_ID,
                         getServiceName(),
                         "balloon",
                         getCustomerName(userId),
                         userId,
-                        "รุ่น: " + userState.getDeviceModel() + " " + userState.getCapacity()
-                                + "\nลูกค้าเลือกระยะเวลา: " + selectedMonths + " เดือน"
-                                + " (งวดละ " + formatBaht(selectedModelPrice.paymentFor(selectedMonths)) + " บ.)"
+                        (userState.getFullName() != null ? "ชื่อ: " + userState.getFullName() + "\n" : "")
+                                + "รุ่น: " + device + "\n"
+                                + "ยอดรับซื้อ: " + formatBaht(selectedModelPrice.buyPrice()) + " บ.\n"
+                                + "ผ่อน " + selectedMonths + " เดือน งวดละ " + formatBaht(monthlyPayment) + " บ.\n"
+                                + "รวมผ่อนทั้งหมด: " + formatBaht(totalPayment) + " บ.\n"
+                                + "(บอทส่งสรุปยอดให้ลูกค้าแล้ว)"
                 );
-                responseMessage = getWaitMessage("รับทราบครับ! น้องทันใจได้รับข้อมูลแล้ว 📝 แอดมินจะเข้ามาสรุปยอด แจ้งเงื่อนไข และขอเอกสารทำสัญญาให้นะครับ");
                 break;
 
             case "ADMIN_MODE":
@@ -623,8 +639,14 @@ public class BalloonFlowService implements ServiceFlowHandler {
         return allButLast + " หรือ " + months.get(months.size() - 1);
     }
 
-    private String formatBaht(int amount) {
+    private String formatBaht(long amount) {
         return String.format("%,d", amount);
+    }
+
+    /** "iPhone 15 128GB" — ชื่อรุ่นที่แสดงให้ลูกค้าเห็น (Duo แสดงชื่อจริง) ไม่มีความจุก็แสดงแค่รุ่น */
+    private String describeDevice(UserState userState) {
+        String model = "iPhone " + IphoneModelResolver.displayName(userState.getDeviceModel());
+        return userState.getCapacity() != null ? model + " " + userState.getCapacity() : model;
     }
 
     private String normalizeThaiDigits(String value) {

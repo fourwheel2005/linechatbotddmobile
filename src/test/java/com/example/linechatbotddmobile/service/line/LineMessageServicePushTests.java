@@ -87,6 +87,25 @@ class LineMessageServicePushTests {
     }
 
     @Test
+    void successCardKeepsTheSummaryOnSeparateLinesAndIsValidFlex() throws Exception {
+        lineAccepts();
+
+        service.sendSuccessCard("G1", "ผ่อนบอลลูน", "balloon", "ลูกค้า \"ทดสอบ\"", "U1",
+                "รุ่น: iPhone 15 128GB\nยอดรับซื้อ: 8,000 บ.\nรวมผ่อนทั้งหมด: 17,520 บ.");
+
+        ArgumentCaptor<PushMessageRequest> request = ArgumentCaptor.forClass(PushMessageRequest.class);
+        verify(client).pushMessage(any(), request.capture());
+        com.linecorp.bot.messaging.model.FlexMessage card =
+                (com.linecorp.bot.messaging.model.FlexMessage) request.getValue().messages().get(0);
+        String json = new ObjectMapper().writeValueAsString(card.contents());
+        assertThat(json)
+                .contains("รุ่น: iPhone 15 128GB\\nยอดรับซื้อ: 8,000 บ.\\nรวมผ่อนทั้งหมด: 17,520 บ.")
+                .contains("💬 เข้าทำรายการต่อ & ขอเอกสาร")
+                .contains("action=take_case&service=balloon&userId=U1");
+        assertThat(card.altText()).contains("ลูกค้ายืนยันจำนวนงวดแล้ว").contains("ทดสอบ");
+    }
+
+    @Test
     void lineErrorIsDescribedWithStatusAndReason() {
         ExecutionException wrapped = new ExecutionException(monthlyLimitError());
 

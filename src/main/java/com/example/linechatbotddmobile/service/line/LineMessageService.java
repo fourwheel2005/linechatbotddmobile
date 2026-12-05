@@ -135,9 +135,9 @@ public class LineMessageService {
                     .replace("{{SERVICE_EN}}", escapeJson(serviceEn))
                     .replace("{{CUSTOMER_NAME}}", escapeJson(customerName))
                     .replace("{{USER_ID}}", escapeJson(userId))
-                    .replace("{{EXTRA_INFO}}", escapeJson(extraInfo));
+                    .replace("{{EXTRA_INFO}}", escapeJsonKeepLines(extraInfo)); // สรุปยอดหลายบรรทัด อ่านง่ายในการ์ด
 
-            executePushMessage(toGroupId, "🎉 ลูกค้ายืนยันจำนวนงวดแล้ว!", finalJson);
+            executePushMessage(toGroupId, "🎉 ลูกค้ายืนยันจำนวนงวดแล้ว! (ลูกค้า: " + customerName + ")", finalJson);
         } catch (Exception e) {
             log.error("❌ Error sendSuccessCard: ", e);
             sendTextMessage(toGroupId, "🎉 ลูกค้ายืนยันการผ่อนแล้ว!\nลูกค้า: " + customerName + "\nรายละเอียด: " + extraInfo);
@@ -285,6 +285,16 @@ public class LineMessageService {
         if (!pushAndWait(groupId, List.of(flexMessage), "การ์ด: " + altText)) {
             throw new IllegalStateException("LINE ไม่รับการ์ด: " + altText);
         }
+    }
+
+    /** เหมือน escapeJson แต่คงการขึ้นบรรทัดใหม่ไว้ (Flex text แสดง \n เป็นบรรทัดใหม่) */
+    private String escapeJsonKeepLines(String input) {
+        if (input == null || input.isBlank()) return "-";
+        return input.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\r", "")
+                .replace("\t", " ")
+                .replace("\n", "\\n");
     }
 
     /**

@@ -240,6 +240,70 @@ class BalloonFlowServiceTests {
         assertThat(reply).isNotBlank();
     }
 
+    // ══════════════════════════════════════════════════════════
+    // เลือกจำนวนเดือน → สรุปยอดให้ลูกค้า แล้วส่งการ์ดปุ่มให้แอดมินทำรายการต่อ
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    void choosingMonthsSendsTheCustomerAFullSummaryThenTheAdminCard() {
+        UserState user = newUser("U-sum", "STEP_6_MONTH_SELECTION");
+        user.setDeviceModel("15");
+        user.setCapacity("128GB");
+        user.setFullName("กษิดิศ ทรงศิลป์");
+
+        String reply = service.processMessage(user, "8 เดือน");
+
+        // iPhone 15: รับซื้อ 8,000 / 8 เดือน งวดละ 2,190 → รวม 17,520
+        assertThat(reply).startsWith("สรุปยอดผ่อนบอลลูนครับ 📝\n"
+                + "📱 รุ่น: iPhone 15 128GB\n"
+                + "💰 ยอดรับซื้อ: 8,000 บ.\n"
+                + "📅 ผ่อน: 8 เดือน\n"
+                + "💵 งวดละ: 2,190 บ.\n"
+                + "🧾 รวมผ่อนทั้งหมด: 17,520 บ.\n\n"
+                + "เดี๋ยวแอดมินเข้ามาแจ้งเงื่อนไข และขอเอกสารทำสัญญาให้นะครับ");
+        assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
+
+        verify(lineMessageService).sendSuccessCard(
+                com.example.linechatbotddmobile.config.AdminGroup.MAIN_GROUP_ID,
+                "ผ่อนบอลลูน", "balloon", "ลูกค้าทดสอบ", "U-sum",
+                "ชื่อ: กษิดิศ ทรงศิลป์\n"
+                        + "รุ่น: iPhone 15 128GB\n"
+                        + "ยอดรับซื้อ: 8,000 บ.\n"
+                        + "ผ่อน 8 เดือน งวดละ 2,190 บ.\n"
+                        + "รวมผ่อนทั้งหมด: 17,520 บ.\n"
+                        + "(บอทส่งสรุปยอดให้ลูกค้าแล้ว)");
+    }
+
+    @Test
+    void summaryUsesTheRealDuoNameAndOmitsMissingName() {
+        UserState user = newUser("U-duo-sum", "STEP_6_MONTH_SELECTION");
+        user.setDeviceModel("18 Duo");
+        user.setCapacity("256GB");
+
+        String reply = service.processMessage(user, "15");
+
+        // iPhone Duo: รับซื้อ 21,000 / 15 เดือน งวดละ 3,490 → รวม 52,350
+        assertThat(reply).contains("📱 รุ่น: iPhone Duo 256GB")
+                .contains("💰 ยอดรับซื้อ: 21,000 บ.")
+                .contains("📅 ผ่อน: 15 เดือน")
+                .contains("💵 งวดละ: 3,490 บ.")
+                .contains("🧾 รวมผ่อนทั้งหมด: 52,350 บ.");
+        verify(lineMessageService).sendSuccessCard(anyString(), anyString(), anyString(), anyString(), anyString(),
+                org.mockito.ArgumentMatchers.startsWith("รุ่น: iPhone Duo 256GB\n"));
+    }
+
+    @Test
+    void invalidMonthChoiceAsksAgainWithoutSummaryOrCard() {
+        UserState user = newUser("U-bad-month", "STEP_6_MONTH_SELECTION");
+        user.setDeviceModel("13 mini"); // มีแค่ 6, 8, 10, 12
+
+        String reply = service.processMessage(user, "15");
+
+        assertThat(reply).contains("6, 8, 10 หรือ 12").doesNotContain("สรุปยอด");
+        assertThat(user.getCurrentState()).isEqualTo("STEP_6_MONTH_SELECTION");
+        verify(lineMessageService, never()).sendSuccessCard(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
     // --- helpers ---
     private static UserState newUser(String userId, String state) {
         UserState u = new UserState();

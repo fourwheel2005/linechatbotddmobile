@@ -196,7 +196,7 @@ class BalloonPriceTableTests {
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
         verify(lineMessageService).sendSuccessCard(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
-                org.mockito.ArgumentMatchers.contains("15 เดือน (งวดละ 3,490 บ.)"));
+                org.mockito.ArgumentMatchers.contains("ผ่อน 15 เดือน งวดละ 3,490 บ."));
     }
 
     @Test
@@ -240,7 +240,7 @@ class BalloonPriceTableTests {
         assertThat(reply).isNotBlank();
         verify(lineMessageService).sendSuccessCard(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
-                org.mockito.ArgumentMatchers.contains("15 เดือน (งวดละ 2,690 บ.)"));
+                org.mockito.ArgumentMatchers.contains("ผ่อน 15 เดือน งวดละ 2,690 บ."));
     }
 
     @Test
@@ -264,16 +264,31 @@ class BalloonPriceTableTests {
                 int months = ALL_MONTHS.get(i - 1);
 
                 UserState user = monthSelectionUser(model);
-                service.processMessage(user, months + " เดือน");
+                String reply = service.processMessage(user, months + " เดือน");
+
+                String device = "iPhone " + com.example.linechatbotddmobile.util.IphoneModelResolver.displayName(model) + " 256GB";
+                String total = baht(row[i] * months);
+
+                // ลูกค้าได้สรุปยอดครบ: ยอดรับซื้อ / จำนวนเดือน / งวดละ / รวมทั้งหมด
+                assertThat(reply)
+                        .as("สรุปยอดให้ลูกค้า %s งวด %d เดือน", model, months)
+                        .startsWith("สรุปยอดผ่อนบอลลูนครับ 📝\n"
+                                + "📱 รุ่น: " + device + "\n"
+                                + "💰 ยอดรับซื้อ: " + baht(row[0]) + " บ.\n"
+                                + "📅 ผ่อน: " + months + " เดือน\n"
+                                + "💵 งวดละ: " + baht(row[i]) + " บ.\n"
+                                + "🧾 รวมผ่อนทั้งหมด: " + total + " บ.\n\n");
 
                 ArgumentCaptor<String> details = ArgumentCaptor.forClass(String.class);
                 verify(lineMessageService).sendSuccessCard(
                         anyString(), anyString(), anyString(), anyString(), anyString(), details.capture());
                 assertThat(details.getValue())
                         .as("ราคาใน admin card ของ %s งวด %d เดือน", model, months)
-                        .isEqualTo("รุ่น: " + model + " 256GB\n"
-                                + "ลูกค้าเลือกระยะเวลา: " + months + " เดือน"
-                                + " (งวดละ " + baht(row[i]) + " บ.)");
+                        .isEqualTo("รุ่น: " + device + "\n"
+                                + "ยอดรับซื้อ: " + baht(row[0]) + " บ.\n"
+                                + "ผ่อน " + months + " เดือน งวดละ " + baht(row[i]) + " บ.\n"
+                                + "รวมผ่อนทั้งหมด: " + total + " บ.\n"
+                                + "(บอทส่งสรุปยอดให้ลูกค้าแล้ว)");
             }
         });
     }
@@ -312,7 +327,7 @@ class BalloonPriceTableTests {
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
         verify(lineMessageService).sendSuccessCard(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
-                org.mockito.ArgumentMatchers.contains("15 เดือน (งวดละ 2,090 บ.)"));
+                org.mockito.ArgumentMatchers.contains("ผ่อน 15 เดือน งวดละ 2,090 บ."));
     }
 
     // --- helpers ---
