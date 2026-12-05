@@ -21,6 +21,11 @@ jobs:
         name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       -
+        # เก็บ cache ของ Gradle (library + wrapper) ข้ามรอบ build — ไม่ต้องดาวน์โหลดจาก Maven Central ใหม่ทุกครั้ง
+        # (เคยล้มเพราะ Maven Central ตอบ 429 Too Many Requests ให้ IP ของ GitHub runner)
+        name: Set up Gradle (cache dependencies)
+        uses: gradle/actions/setup-gradle@v4
+      -
         name: Run tests
         run: ./gradlew test --no-daemon
       -
