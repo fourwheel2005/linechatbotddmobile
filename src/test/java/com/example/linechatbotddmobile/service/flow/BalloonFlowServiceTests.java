@@ -331,7 +331,7 @@ class BalloonFlowServiceTests {
         assertThat(reply).isEqualTo("ลูกค้ารับยอด 8,000 บาท ชำระ 8 เดือน\n\n"
                 + "ตรงนี้งวดแรกจะถูกหัก 2,190 นะครับ \n\n"
                 + "ยอดที่ได้รับ 5,810 นะครับ\n\n"
-                + "งวดถัดไป        " + BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Bangkok"))) + "\n\n"
+                + "งวดถัดไป        " + BalloonFlowService.nextInstallmentDate(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Bangkok"))) + "\n\n"
                 + "🙇🏻 ลูกค้ารับยอดนี้ไหมครับ 🙏🏻💛");
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
 
@@ -368,18 +368,22 @@ class BalloonFlowServiceTests {
                 .isEqualTo("ลูกค้ารับยอด 10,000 บาท ชำระ 6 เดือน\n\n"
                         + "ตรงนี้งวดแรกจะถูกหัก 1,460 นะครับ \n\n"
                         + "ยอดที่ได้รับ 8,540 นะครับ\n\n"
-                        + "งวดถัดไป        มกราคม 70\n\n"
+                        + "งวดถัดไป        5 มกราคม 70\n\n"
                         + "🙇🏻 ลูกค้ารับยอดนี้ไหมครับ 🙏🏻💛");
     }
 
     @Test
-    void nextInstallmentMonthIsNextThaiMonthWithTwoDigitBuddhistYear() {
-        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2026, 12, 5))).isEqualTo("มกราคม 70");
-        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2026, 12, 31))).isEqualTo("มกราคม 70");
-        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2027, 1, 31))).isEqualTo("กุมภาพันธ์ 70");
-        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2027, 5, 1))).isEqualTo("มิถุนายน 70");
-        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2027, 11, 30))).isEqualTo("ธันวาคม 70");
-        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2056, 12, 1))).isEqualTo("มกราคม 00");
+    void nextInstallmentDateIsTheSameDayNextMonthInThai() {
+        assertThat(BalloonFlowService.nextInstallmentDate(java.time.LocalDate.of(2026, 12, 5))).isEqualTo("5 มกราคม 70");
+        assertThat(BalloonFlowService.nextInstallmentDate(java.time.LocalDate.of(2026, 12, 31))).isEqualTo("31 มกราคม 70");
+        assertThat(BalloonFlowService.nextInstallmentDate(java.time.LocalDate.of(2027, 1, 20))).isEqualTo("20 กุมภาพันธ์ 70");
+        // เดือนถัดไปไม่มีวันนั้น → วันสุดท้ายของเดือน
+        assertThat(BalloonFlowService.nextInstallmentDate(java.time.LocalDate.of(2027, 1, 31))).isEqualTo("28 กุมภาพันธ์ 70");
+        assertThat(BalloonFlowService.nextInstallmentDate(java.time.LocalDate.of(2028, 1, 30))).isEqualTo("29 กุมภาพันธ์ 71"); // ปีอธิกสุรทิน
+        assertThat(BalloonFlowService.nextInstallmentDate(java.time.LocalDate.of(2027, 3, 31))).isEqualTo("30 เมษายน 70");
+        assertThat(BalloonFlowService.nextInstallmentDate(java.time.LocalDate.of(2027, 5, 1))).isEqualTo("1 มิถุนายน 70");
+        assertThat(BalloonFlowService.nextInstallmentDate(java.time.LocalDate.of(2027, 11, 30))).isEqualTo("30 ธันวาคม 70");
+        assertThat(BalloonFlowService.nextInstallmentDate(java.time.LocalDate.of(2056, 12, 1))).isEqualTo("1 มกราคม 00");
     }
 
     @Test

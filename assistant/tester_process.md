@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-12-05 — งวดถัดไปมีวันที่
+
+- `nextInstallmentDateIsTheSameDayNextMonthInThai`: 5 ธ.ค.→5 ม.ค. 70 · 31 ม.ค.→28 ก.พ. · 30 ม.ค. 2028→29 ก.พ. 71 · 31 มี.ค.→30 เม.ย. · ปี 2600→"00"
+- `summaryFollowsTheShopPatternExactly` อัปเดตเป็น "5 มกราคม 70"
+- `./gradlew test` ผ่าน 187/187
+
+---
+
 ## 2026-12-05 — สรุปยอดผ่อนบอลลูนแบบใหม่
 
 - ใหม่: `summaryFollowsTheShopPatternExactly` (10,000 / 6 เดือน / 1,460 → ได้รับ 8,540 · มกราคม 70)

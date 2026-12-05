@@ -691,22 +691,26 @@ public class BalloonFlowService implements ServiceFlowHandler {
      * <ul>
      *   <li>รับยอด = ยอดรับซื้อของรุ่น · ชำระ = จำนวนเดือนที่เลือก</li>
      *   <li>งวดแรกจะถูกหัก = ค่างวดต่อเดือนของจำนวนเดือนที่เลือก · ยอดที่ได้รับ = รับยอด − งวดแรก</li>
-     *   <li>งวดถัดไป = เดือนถัดจากวันที่ลูกค้าเลือก (เวลาไทย) เป็นชื่อเดือนไทย + ปี พ.ศ. 2 หลัก เช่น ธ.ค. 2569 → "มกราคม 70"</li>
+     *   <li>งวดถัดไป = วันเดียวกันของเดือนถัดไป นับจากวันที่ลูกค้าเลือกจำนวนเดือน (เวลาไทย) เช่น 5 ธ.ค. 2569 → "5 มกราคม 70"</li>
      * </ul>
      */
     static String customerSummary(int buyPrice, int months, int monthlyPayment, LocalDate today) {
         return "ลูกค้ารับยอด " + formatBaht(buyPrice) + " บาท ชำระ " + months + " เดือน\n\n"
                 + "ตรงนี้งวดแรกจะถูกหัก " + formatBaht(monthlyPayment) + " นะครับ \n\n"
                 + "ยอดที่ได้รับ " + formatBaht((long) buyPrice - monthlyPayment) + " นะครับ\n\n"
-                + "งวดถัดไป        " + nextInstallmentMonth(today) + "\n\n"
+                + "งวดถัดไป        " + nextInstallmentDate(today) + "\n\n"
                 + "🙇🏻 ลูกค้ารับยอดนี้ไหมครับ 🙏🏻💛";
     }
 
-    /** เดือนถัดไปของ {@code today} เป็น "ชื่อเดือนไทย ปีพ.ศ.2หลัก" เช่น 2026-12-05 → "มกราคม 70" */
-    static String nextInstallmentMonth(LocalDate today) {
-        LocalDate next = today.plusMonths(1);
+    /**
+     * วันเดียวกันของเดือนถัดไป เป็น "วัน ชื่อเดือนไทย ปีพ.ศ.2หลัก" เช่น 2026-12-05 → "5 มกราคม 70"
+     * เดือนถัดไปไม่มีวันนั้น (29-31) = วันสุดท้ายของเดือน เช่น 2027-01-31 → "28 กุมภาพันธ์ 70"
+     */
+    static String nextInstallmentDate(LocalDate today) {
+        LocalDate next = today.plusMonths(1);   // plusMonths ปัดเป็นวันสุดท้ายของเดือนให้เองเมื่อวันเกิน
         int buddhistYear = next.getYear() + 543;
-        return THAI_MONTH_NAMES[next.getMonthValue() - 1] + " " + String.format("%02d", buddhistYear % 100);
+        return next.getDayOfMonth() + " " + THAI_MONTH_NAMES[next.getMonthValue() - 1] + " "
+                + String.format("%02d", buddhistYear % 100);
     }
 
     /** จำนวนรูปรอบเครื่องที่ขอ — ไอโฟนแลกเงินใช้รูปตัวอย่าง 7 มุม · ร้านทันใจ 4-5 รูปเหมือนเดิม */
