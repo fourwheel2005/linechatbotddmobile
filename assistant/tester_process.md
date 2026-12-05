@@ -4,6 +4,13 @@
 
 ---
 
+## 2026-12-05 — จำนวนรูปรอบเครื่องแยกตาม OA
+
+- ใหม่: `photoCountIsFourToFiveForTheShopAndSevenForExchange` ครบ 3 จุด (ข้อความขอรูป · ได้รับรูป · การ์ดแอดมิน) ทั้งสอง OA
+- `./gradlew test` ผ่าน 182/182
+
+---
+
 ## 2026-12-05 — รูปคู่มือของ OA ไอโฟนแลกเงิน
 
 - ใหม่: `shopOaKeepsItsOriginalGuideImages` (ร้านทันใจส่ง 3 URL เดิมตรงตัว) · `exchangeOaSendsItsOwnGuideImages` (exchange ส่ง 3 URL ใหม่)

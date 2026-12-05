@@ -324,7 +324,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 ));
                 responseMessage = "ผ่านการตรวจสอบเบื้องต้นเรียบร้อยครับ 🎉✅\n\n" +
                         "เพื่อให้แอดมินประเมินสภาพภายนอกได้ชัดเจน รบกวนลูกค้า:\n" +
-                        "📸 **ถ่ายรูปรอบเครื่อง 4-5 รูป** (หน้า-หลัง-ข้าง)\n" +
+                        "📸 **ถ่ายรูปรอบเครื่อง " + devicePhotoCount() + " รูป** (หน้า-หลัง-ข้าง)\n" +
                         "ส่งมาให้" + botProfile.botName() + "ดูสภาพหน่อยครับ\n" +
                         "🪞 ลูกค้าที่มีมือถือเครื่องเดียว ถ่ายผ่านกระจกเงาได้เลยครับ (ดูวิธีตามรูปคู่มือที่แนบให้ด้านบนได้เลยครับ)✨";
                 break;
@@ -333,7 +333,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
             case "STEP_9_SETTINGS_PHOTO": // รับรูปรอบเครื่อง → ส่ง Flex ให้แอดมินตรวจ
                 // ══════════════════════════════════════════════════════════
                 if (msg.equals("[รูปภาพ]")) {
-                    responseMessage =  botProfile.botName() + "ได้รับรูปแล้วครับ 📸 ทยอยส่งมาให้ครบ 4-5 รูปได้เลยนะครับ\n" +
+                    responseMessage =  botProfile.botName() + "ได้รับรูปแล้วครับ 📸 ทยอยส่งมาให้ครบ " + devicePhotoCount() + " รูปได้เลยนะครับ\n" +
                             "(หากส่งครบแล้ว รบกวนพิมพ์บอกแอดมินว่า **'ครบแล้ว'** ด้วยนะครับ ✨)";
                     break;
                 }
@@ -354,7 +354,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
                         "balloon",
                         getCustomerName(userId),
                         userId,
-                        "รุ่น: " + userState.getDeviceModel() + " " + userState.getCapacity() + "\n(แอดมินโปรดตรวจรูปรอบเครื่อง 4-5 รูป)"
+                        "รุ่น: " + userState.getDeviceModel() + " " + userState.getCapacity() + "\n(แอดมินโปรดตรวจรูปรอบเครื่อง " + devicePhotoCount() + " รูป)"
                 );
 
                 responseMessage = getWaitMessage("ได้รับรูปรอบเครื่องเรียบร้อยครับ 📸 แอดมินขอรับเรื่องตรวจสอบสภาพภายนอกไว้ครับ");
@@ -686,6 +686,11 @@ public class BalloonFlowService implements ServiceFlowHandler {
     // ==========================================
     // 🛠️ Helper Method: จัดการข้อความรอแอดมิน (แยกกลางวัน-กลางคืน)
     // ==========================================
+    /** จำนวนรูปรอบเครื่องที่ขอ — ไอโฟนแลกเงินใช้รูปตัวอย่าง 7 มุม · ร้านทันใจ 4-5 รูปเหมือนเดิม */
+    private String devicePhotoCount() {
+        return botProfile.isExchange() ? "7" : "4-5";
+    }
+
     private String getWaitMessage(String prefixText) {
         if (isBusinessHours()) {
             return prefixText + " รบกวนรอสักครู่นะครับ ⏳";

@@ -127,6 +127,36 @@ class BalloonFlowServiceTests {
     }
 
     @Test
+    void photoCountIsFourToFiveForTheShopAndSevenForExchange() {
+        BalloonFlowService exchange = new BalloonFlowService(userStateRepository, lineMessageService, aiDataExtractorService,
+                aiScreeningService, lineProfileService,
+                com.example.linechatbotddmobile.config.BotProfile.of("exchange", "Cex", "", ""));
+        when(aiScreeningService.interpret(any(), anyString())).thenReturn(AiScreeningService.ScreeningAnswer.NO);
+
+        // ขอรูป
+        assertThat(service.processMessage(newUser("U-s", "STEP_8_DEVICE_PHOTOS"), "ไม่ติดผ่อน"))
+                .contains("ถ่ายรูปรอบเครื่อง 4-5 รูป");
+        assertThat(exchange.processMessage(newUser("U-e", "STEP_8_DEVICE_PHOTOS"), "ไม่ติดผ่อน"))
+                .contains("ถ่ายรูปรอบเครื่อง 7 รูป").doesNotContain("4-5");
+
+        // ได้รับรูปทีละรูป
+        assertThat(service.processMessage(newUser("U-s", "STEP_9_SETTINGS_PHOTO"), "[รูปภาพ]"))
+                .contains("ทยอยส่งมาให้ครบ 4-5 รูป");
+        assertThat(exchange.processMessage(newUser("U-e", "STEP_9_SETTINGS_PHOTO"), "[รูปภาพ]"))
+                .contains("ทยอยส่งมาให้ครบ 7 รูป").doesNotContain("4-5");
+
+        // การ์ดให้แอดมินตรวจรูป
+        UserState shopUser = newUser("U-s", "STEP_9_SETTINGS_PHOTO");
+        service.processMessage(shopUser, "ครบแล้ว");
+        UserState exUser = newUser("U-e", "STEP_9_SETTINGS_PHOTO");
+        exchange.processMessage(exUser, "ครบแล้ว");
+        verify(lineMessageService).sendAdminApprovalCard(any(), any(), any(), any(), org.mockito.ArgumentMatchers.eq("U-s"),
+                org.mockito.ArgumentMatchers.contains("ตรวจรูปรอบเครื่อง 4-5 รูป"));
+        verify(lineMessageService).sendAdminApprovalCard(org.mockito.ArgumentMatchers.eq("Cex"), any(), any(), any(),
+                org.mockito.ArgumentMatchers.eq("U-e"), org.mockito.ArgumentMatchers.contains("ตรวจรูปรอบเครื่อง 7 รูป"));
+    }
+
+    @Test
     void panicKeywordEscalatesToAdminMode() {
         UserState user = newUser("U-panic", "STEP_2_CAPACITY");
 
