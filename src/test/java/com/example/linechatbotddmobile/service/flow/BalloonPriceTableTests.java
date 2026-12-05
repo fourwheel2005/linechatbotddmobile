@@ -270,15 +270,14 @@ class BalloonPriceTableTests {
                 String device = "iPhone " + com.example.linechatbotddmobile.util.IphoneModelResolver.displayName(model) + " 256GB";
                 String total = baht(row[i] * months);
 
-                // ลูกค้าได้สรุปยอดครบ: ยอดรับซื้อ / จำนวนเดือน / งวดละ / รวมทั้งหมด
+                // ลูกค้าได้สรุปยอดครบ: รับยอด / จำนวนเดือน / งวดแรกที่หัก / ยอดที่ได้รับ (รับยอด − งวดแรก)
                 assertThat(reply)
                         .as("สรุปยอดให้ลูกค้า %s งวด %d เดือน", model, months)
-                        .startsWith("สรุปยอดผ่อนบอลลูนครับ 📝\n"
-                                + "📱 รุ่น: " + device + "\n"
-                                + "💰 ยอดรับซื้อ: " + baht(row[0]) + " บ.\n"
-                                + "📅 ผ่อน: " + months + " เดือน\n"
-                                + "💵 งวดละ: " + baht(row[i]) + " บ.\n"
-                                + "🧾 รวมผ่อนทั้งหมด: " + total + " บ.\n\n");
+                        .startsWith("ลูกค้ารับยอด " + baht(row[0]) + " บาท ชำระ " + months + " เดือน\n\n"
+                                + "ตรงนี้งวดแรกจะถูกหัก " + baht(row[i]) + " นะครับ \n\n"
+                                + "ยอดที่ได้รับ " + baht(row[0] - row[i]) + " นะครับ\n\n"
+                                + "งวดถัดไป        ")
+                        .endsWith("\n\n🙇🏻 ลูกค้ารับยอดนี้ไหมครับ 🙏🏻💛");
 
                 ArgumentCaptor<String> details = ArgumentCaptor.forClass(String.class);
                 verify(lineMessageService).sendSuccessCard(

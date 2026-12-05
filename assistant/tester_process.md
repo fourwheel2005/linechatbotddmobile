@@ -4,6 +4,15 @@
 
 ---
 
+## 2026-12-05 — สรุปยอดผ่อนบอลลูนแบบใหม่
+
+- ใหม่: `summaryFollowsTheShopPatternExactly` (10,000 / 6 เดือน / 1,460 → ได้รับ 8,540 · มกราคม 70)
+- ใหม่: `nextInstallmentMonthIsNextThaiMonthWithTwoDigitBuddhistYear` (ธ.ค.→ม.ค.ปีถัดไป · 31 ม.ค.→ก.พ. · ปี 2600 → "00")
+- ใหม่: `exchangeOaUsesTheSameSummaryPattern` · แก้เทสต์สรุปยอดเดิมให้เป็นแบบใหม่ · `BalloonPriceTableTests` ตรวจทุกรุ่น×ทุกงวด (ยอดที่ได้รับ = รับซื้อ − งวด)
+- `./gradlew test` ผ่าน 187/187
+
+---
+
 ## 2026-12-05 — คำเปิดการ์ด + บรรทัด fbclid (OA ไอโฟนแลกเงิน)
 
 - ใหม่: `BotProfileTests.exchangeStartMessageFromTheWebsiteStillWorksWithAFacebookFbclidLine` (มี/ไม่มี & · ข้อความอื่น+fbclid ไม่นับ · fbclid บรรทัดเดียวกันไม่นับ · ร้านทันใจยังต้องตรงตัว)

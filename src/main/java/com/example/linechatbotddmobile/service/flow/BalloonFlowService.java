@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -452,13 +453,8 @@ public class BalloonFlowService implements ServiceFlowHandler {
                 long totalPayment = (long) monthlyPayment * selectedMonths;
                 String device = describeDevice(userState);
 
-                responseMessage = getWaitMessage("สรุปยอดผ่อนบอลลูนครับ 📝\n"
-                        + "📱 รุ่น: " + device + "\n"
-                        + "💰 ยอดรับซื้อ: " + formatBaht(selectedModelPrice.buyPrice()) + " บ.\n"
-                        + "📅 ผ่อน: " + selectedMonths + " เดือน\n"
-                        + "💵 งวดละ: " + formatBaht(monthlyPayment) + " บ.\n"
-                        + "🧾 รวมผ่อนทั้งหมด: " + formatBaht(totalPayment) + " บ.\n\n"
-                        + "เดี๋ยวแอดมินเข้ามาแจ้งเงื่อนไข และขอเอกสารทำสัญญาให้นะครับ");
+                responseMessage = customerSummary(selectedModelPrice.buyPrice(), selectedMonths, monthlyPayment,
+                        LocalDate.now(BANGKOK_ZONE));
 
                 lineMessageService.sendSuccessCard(
                         botProfile.mainGroupId(),
@@ -650,7 +646,7 @@ public class BalloonFlowService implements ServiceFlowHandler {
         return allButLast + " หรือ " + months.get(months.size() - 1);
     }
 
-    private String formatBaht(long amount) {
+    private static String formatBaht(long amount) {
         return String.format("%,d", amount);
     }
 
@@ -686,6 +682,33 @@ public class BalloonFlowService implements ServiceFlowHandler {
     // ==========================================
     // 🛠️ Helper Method: จัดการข้อความรอแอดมิน (แยกกลางวัน-กลางคืน)
     // ==========================================
+    private static final String[] THAI_MONTH_NAMES = {
+            "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+            "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"};
+
+    /**
+     * 📝 สรุปยอดผ่อนบอลลูนให้ลูกค้า (ทั้งสอง OA) หลังเลือกจำนวนเดือน — ข้อความตามแบบที่ร้านกำหนด
+     * <ul>
+     *   <li>รับยอด = ยอดรับซื้อของรุ่น · ชำระ = จำนวนเดือนที่เลือก</li>
+     *   <li>งวดแรกจะถูกหัก = ค่างวดต่อเดือนของจำนวนเดือนที่เลือก · ยอดที่ได้รับ = รับยอด − งวดแรก</li>
+     *   <li>งวดถัดไป = เดือนถัดจากวันที่ลูกค้าเลือก (เวลาไทย) เป็นชื่อเดือนไทย + ปี พ.ศ. 2 หลัก เช่น ธ.ค. 2569 → "มกราคม 70"</li>
+     * </ul>
+     */
+    static String customerSummary(int buyPrice, int months, int monthlyPayment, LocalDate today) {
+        return "ลูกค้ารับยอด " + formatBaht(buyPrice) + " บาท ชำระ " + months + " เดือน\n\n"
+                + "ตรงนี้งวดแรกจะถูกหัก " + formatBaht(monthlyPayment) + " นะครับ \n\n"
+                + "ยอดที่ได้รับ " + formatBaht((long) buyPrice - monthlyPayment) + " นะครับ\n\n"
+                + "งวดถัดไป        " + nextInstallmentMonth(today) + "\n\n"
+                + "🙇🏻 ลูกค้ารับยอดนี้ไหมครับ 🙏🏻💛";
+    }
+
+    /** เดือนถัดไปของ {@code today} เป็น "ชื่อเดือนไทย ปีพ.ศ.2หลัก" เช่น 2026-12-05 → "มกราคม 70" */
+    static String nextInstallmentMonth(LocalDate today) {
+        LocalDate next = today.plusMonths(1);
+        int buddhistYear = next.getYear() + 543;
+        return THAI_MONTH_NAMES[next.getMonthValue() - 1] + " " + String.format("%02d", buddhistYear % 100);
+    }
+
     /** จำนวนรูปรอบเครื่องที่ขอ — ไอโฟนแลกเงินใช้รูปตัวอย่าง 7 มุม · ร้านทันใจ 4-5 รูปเหมือนเดิม */
     private String devicePhotoCount() {
         return botProfile.isExchange() ? "7" : "4-5";

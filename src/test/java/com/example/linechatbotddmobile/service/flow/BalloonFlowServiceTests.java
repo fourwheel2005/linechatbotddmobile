@@ -327,14 +327,12 @@ class BalloonFlowServiceTests {
 
         String reply = service.processMessage(user, "8 เดือน");
 
-        // iPhone 15: รับซื้อ 8,000 / 8 เดือน งวดละ 2,190 → รวม 17,520
-        assertThat(reply).startsWith("สรุปยอดผ่อนบอลลูนครับ 📝\n"
-                + "📱 รุ่น: iPhone 15 128GB\n"
-                + "💰 ยอดรับซื้อ: 8,000 บ.\n"
-                + "📅 ผ่อน: 8 เดือน\n"
-                + "💵 งวดละ: 2,190 บ.\n"
-                + "🧾 รวมผ่อนทั้งหมด: 17,520 บ.\n\n"
-                + "เดี๋ยวแอดมินเข้ามาแจ้งเงื่อนไข และขอเอกสารทำสัญญาให้นะครับ");
+        // iPhone 15: รับซื้อ 8,000 / 8 เดือน งวดละ 2,190 → หักงวดแรก ได้รับ 5,810
+        assertThat(reply).isEqualTo("ลูกค้ารับยอด 8,000 บาท ชำระ 8 เดือน\n\n"
+                + "ตรงนี้งวดแรกจะถูกหัก 2,190 นะครับ \n\n"
+                + "ยอดที่ได้รับ 5,810 นะครับ\n\n"
+                + "งวดถัดไป        " + BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Bangkok"))) + "\n\n"
+                + "🙇🏻 ลูกค้ารับยอดนี้ไหมครับ 🙏🏻💛");
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
 
         verify(lineMessageService).sendSuccessCard(
@@ -356,14 +354,47 @@ class BalloonFlowServiceTests {
 
         String reply = service.processMessage(user, "15");
 
-        // iPhone Duo: รับซื้อ 21,000 / 15 เดือน งวดละ 3,490 → รวม 52,350
-        assertThat(reply).contains("📱 รุ่น: iPhone Duo 256GB")
-                .contains("💰 ยอดรับซื้อ: 21,000 บ.")
-                .contains("📅 ผ่อน: 15 เดือน")
-                .contains("💵 งวดละ: 3,490 บ.")
-                .contains("🧾 รวมผ่อนทั้งหมด: 52,350 บ.");
+        // iPhone Duo: รับซื้อ 21,000 / 15 เดือน งวดละ 3,490 → ได้รับ 17,510
+        assertThat(reply).startsWith("ลูกค้ารับยอด 21,000 บาท ชำระ 15 เดือน\n\n")
+                .contains("ตรงนี้งวดแรกจะถูกหัก 3,490 นะครับ")
+                .contains("ยอดที่ได้รับ 17,510 นะครับ");
         verify(lineMessageService).sendSuccessCard(anyString(), anyString(), anyString(), anyString(), anyString(),
                 org.mockito.ArgumentMatchers.startsWith("รุ่น: iPhone Duo 256GB\n"));
+    }
+
+    @Test
+    void summaryFollowsTheShopPatternExactly() {
+        assertThat(BalloonFlowService.customerSummary(10_000, 6, 1_460, java.time.LocalDate.of(2026, 12, 5)))
+                .isEqualTo("ลูกค้ารับยอด 10,000 บาท ชำระ 6 เดือน\n\n"
+                        + "ตรงนี้งวดแรกจะถูกหัก 1,460 นะครับ \n\n"
+                        + "ยอดที่ได้รับ 8,540 นะครับ\n\n"
+                        + "งวดถัดไป        มกราคม 70\n\n"
+                        + "🙇🏻 ลูกค้ารับยอดนี้ไหมครับ 🙏🏻💛");
+    }
+
+    @Test
+    void nextInstallmentMonthIsNextThaiMonthWithTwoDigitBuddhistYear() {
+        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2026, 12, 5))).isEqualTo("มกราคม 70");
+        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2026, 12, 31))).isEqualTo("มกราคม 70");
+        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2027, 1, 31))).isEqualTo("กุมภาพันธ์ 70");
+        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2027, 5, 1))).isEqualTo("มิถุนายน 70");
+        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2027, 11, 30))).isEqualTo("ธันวาคม 70");
+        assertThat(BalloonFlowService.nextInstallmentMonth(java.time.LocalDate.of(2056, 12, 1))).isEqualTo("มกราคม 00");
+    }
+
+    @Test
+    void exchangeOaUsesTheSameSummaryPattern() {
+        BalloonFlowService exchange = new BalloonFlowService(userStateRepository, lineMessageService, aiDataExtractorService,
+                aiScreeningService, lineProfileService,
+                com.example.linechatbotddmobile.config.BotProfile.of("exchange", "Cex", "", ""));
+        UserState user = newUser("U-ex-sum", "STEP_6_MONTH_SELECTION");
+        user.setDeviceModel("15");
+        user.setCapacity("128GB");
+
+        assertThat(exchange.processMessage(user, "8")).startsWith("ลูกค้ารับยอด 8,000 บาท ชำระ 8 เดือน\n\n")
+                .contains("ยอดที่ได้รับ 5,810 นะครับ").endsWith("🙇🏻 ลูกค้ารับยอดนี้ไหมครับ 🙏🏻💛");
+        verify(lineMessageService).sendSuccessCard(org.mockito.ArgumentMatchers.eq("Cex"), anyString(), anyString(), anyString(),
+                org.mockito.ArgumentMatchers.eq("U-ex-sum"), anyString());
     }
 
     @Test
@@ -373,7 +404,7 @@ class BalloonFlowServiceTests {
 
         String reply = service.processMessage(user, "15");
 
-        assertThat(reply).contains("6, 8, 10 หรือ 12").doesNotContain("สรุปยอด");
+        assertThat(reply).contains("6, 8, 10 หรือ 12").doesNotContain("ลูกค้ารับยอด");
         assertThat(user.getCurrentState()).isEqualTo("STEP_6_MONTH_SELECTION");
         verify(lineMessageService, never()).sendSuccessCard(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
     }
