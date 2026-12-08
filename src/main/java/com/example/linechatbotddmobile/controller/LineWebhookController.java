@@ -46,6 +46,15 @@ public class LineWebhookController {
     private final UserConversationLockService conversationLockService;
     private final BotProfile botProfile;
 
+    /** 🪞 ส่งสำเนาคำตอบถึงลูกค้าให้ระบบแชทของร้าน — ปิดอยู่จนกว่าจะตั้ง CHAT_MIRROR_URL */
+    private com.example.linechatbotddmobile.service.line.ChatMirror chatMirror =
+            com.example.linechatbotddmobile.service.line.ChatMirror.off();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setChatMirror(com.example.linechatbotddmobile.service.line.ChatMirror chatMirror) {
+        this.chatMirror = chatMirror != null ? chatMirror : com.example.linechatbotddmobile.service.line.ChatMirror.off();
+    }
+
     // ตัวแปรสำหรับหน่วงเวลาการรับรูปภาพ
     private final ConcurrentHashMap<String, Instant> lastImageReceivedTime = new ConcurrentHashMap<>();
 
@@ -233,7 +242,7 @@ public class LineWebhookController {
                         String responseText = chatFlowManager.handleTextMessage(lineUserId, "[รูปภาพ]");
 
                         if (responseText != null && !responseText.isEmpty()) {
-                            reply(new ReplyMessageRequest(
+                            reply(lineUserId, new ReplyMessageRequest(
                                     replyToken, toTextMessages(responseText), false
                             ));
                         }
@@ -249,7 +258,7 @@ public class LineWebhookController {
         // ==========================================
         else if (event.message() instanceof StickerMessageContent) {
             log.info("🛡️ ลูกค้าส่งสติกเกอร์ -> แจ้งเตือนให้พิมพ์ข้อความ");
-            reply(new ReplyMessageRequest(
+            reply(lineUserId, new ReplyMessageRequest(
                     replyToken,
                     List.of(new TextMessage(botProfile.botName() + "ยังไม่เข้าใจความหมายของสติกเกอร์ครับ 😅 รบกวนลูกค้าพิมพ์เป็นข้อความแจ้งน้องอีกครั้งนะครับ 🙏")),
                     false
@@ -260,7 +269,7 @@ public class LineWebhookController {
         // ==========================================
         else if (event.message() instanceof AudioMessageContent || event.message() instanceof VideoMessageContent) {
             log.info("🛡️ ลูกค้าส่งเสียงหรือวิดีโอ -> แจ้งเตือนให้พิมพ์ข้อความ/รูป");
-            reply(new ReplyMessageRequest(
+            reply(lineUserId, new ReplyMessageRequest(
                     replyToken,
                     List.of(new TextMessage("ขออภัยด้วยครับ 😅 " + botProfile.botName() + "ยังไม่สามารถฟังเสียงหรือดูวิดีโอได้ รบกวนลูกค้าพิมพ์ข้อความ หรือส่งเป็นรูปภาพนิ่งน้า 🙏")),
                     false
@@ -327,7 +336,7 @@ public class LineWebhookController {
             );
 
             // ตอบกลับลูกค้า
-            reply(new ReplyMessageRequest(
+            reply(lineUserId, new ReplyMessageRequest(
                     replyToken, List.of(new TextMessage("รับทราบครับ 🙏 แอดมินรับเรื่องแล้ว รบกวนรอสักครู่นะครับ ⏳")), false
             ));
             return; // 🛑 จบการทำงาน ไม่ส่งเข้า Flow
@@ -337,13 +346,13 @@ public class LineWebhookController {
         try {
             String replyText = chatFlowManager.handleTextMessage(lineUserId, userMessage);
             if (replyText != null && !replyText.trim().isEmpty()) {
-                reply(new ReplyMessageRequest(
+                reply(lineUserId, new ReplyMessageRequest(
                         replyToken, toTextMessages(replyText), false
                 ));
             }
         } catch (Exception e) {
             log.error("❌ เกิดข้อผิดพลาดในการประมวลผลข้อความ: ", e);
-            reply(new ReplyMessageRequest(
+            reply(lineUserId, new ReplyMessageRequest(
                     replyToken, List.of(new TextMessage("ขออภัยครับ ระบบประมวลผลขัดข้องชั่วคราว รบกวนรอแอดมินสักครู่นะครับ 🛠️")), false
             ));
         }
@@ -361,11 +370,11 @@ public class LineWebhookController {
         // โยนข้อมูลที่อยู่ เข้าไปใน Flow เหมือนลูกค้าพิมพ์ตัวอักษรปกติ
         String replyText = chatFlowManager.handleTextMessage(lineUserId, combinedLocationText);
         if (replyText != null && !replyText.isEmpty()) {
-            reply(new ReplyMessageRequest(
+            reply(lineUserId, new ReplyMessageRequest(
                     replyToken, toTextMessages(replyText), false
             ));
         } else {
-            reply(new ReplyMessageRequest(
+            reply(lineUserId, new ReplyMessageRequest(
                     replyToken, List.of(new TextMessage(botProfile.botName() + "ได้รับพิกัดแล้วครับ 📍 รบกวนลูกค้าพิมพ์ยืนยัน 'ชื่อจังหวัด' ให้" + botProfile.botName() + "อีกครั้งเพื่อความชัวร์นะครับ 😊")), false
             ));
         }
@@ -578,9 +587,24 @@ public class LineWebhookController {
      * ไม่ block thread: reply ไม่กินโควตา และไม่มีอะไรต้องทำต่อถ้าส่งไม่ผ่าน นอกจากบันทึกไว้ใน log
      */
     private void reply(ReplyMessageRequest request) {
+        reply(null, request);
+    }
+
+    /**
+     * ตอบ "ลูกค้า" ผ่าน reply token — LINE รับแล้วส่งสำเนาให้ระบบแชทของร้าน ({@link com.example.linechatbotddmobile.service.line.ChatMirror})
+     * customerUserId = null (ตอบในกลุ่มแอดมิน) = ไม่ส่งสำเนา · สำเนามีปัญหาไม่กระทบการตอบ
+     */
+    private void reply(String customerUserId, ReplyMessageRequest request) {
         messagingApiClient.replyMessage(request).whenComplete((ignored, error) -> {
             if (error != null) {
                 log.error("❌ LINE ไม่รับ reply → {}", LineApiErrors.describe(error));
+                return;
+            }
+            if (customerUserId == null) return;
+            try {
+                chatMirror.replied(customerUserId, request.replyToken(), request.messages());
+            } catch (RuntimeException e) {
+                log.warn("🪞 ส่งสำเนา reply ให้ระบบแชทไม่ได้: {}", e.toString());
             }
         });
     }

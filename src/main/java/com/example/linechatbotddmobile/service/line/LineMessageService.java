@@ -34,6 +34,14 @@ public class LineMessageService {
     private final ObjectMapper objectMapper;
     private final BotProfile botProfile;
 
+    /** 🪞 ส่งสำเนาข้อความถึงลูกค้าให้ระบบแชทของร้าน — ปิดอยู่จนกว่าจะตั้ง CHAT_MIRROR_URL (ดู {@link ChatMirror}) */
+    private ChatMirror chatMirror = ChatMirror.off();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setChatMirror(ChatMirror chatMirror) {
+        this.chatMirror = chatMirror != null ? chatMirror : ChatMirror.off();
+    }
+
     // อ้างอิงไฟล์ JSON จากโฟลเดอร์ resources/flex/ (ตามภาพที่คุณแนบมา)
     @Value("classpath:flex/admin_approval_card.json")
     private Resource adminApprovalCardTemplate;
@@ -335,7 +343,6 @@ public class LineMessageService {
         try {
             messagingApiClient.pushMessage(UUID.randomUUID(), new PushMessageRequest(to, messages, false, null))
                     .get(LINE_PUSH_TIMEOUT_SEC, TimeUnit.SECONDS);
-            return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.error("❌ LINE push [{}] ถึง {} ถูกขัดจังหวะ", what, to);
@@ -344,6 +351,13 @@ public class LineMessageService {
             log.error("❌ LINE ไม่รับ push [{}] ถึง {} → {}", what, to, LineApiErrors.describe(e));
             return false;
         }
+        // LINE รับแล้ว — ส่งสำเนาให้ระบบแชท (อยู่นอก try ข้างบนโดยตั้งใจ: สำเนามีปัญหา ≠ ส่งไม่สำเร็จ ห้ามทำให้ผู้เรียกส่งซ้ำ)
+        try {
+            chatMirror.pushed(to, messages);
+        } catch (RuntimeException e) {
+            log.warn("🪞 ส่งสำเนา push ให้ระบบแชทไม่ได้: {}", e.toString());
+        }
+        return true;
     }
 
     // =========================================================

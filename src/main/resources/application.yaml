@@ -43,6 +43,10 @@ app:
   admin:
     main-group-id: ${ADMIN_MAIN_GROUP_ID:}
     panic-group-id: ${ADMIN_PANIC_GROUP_ID:}
+  # 🪞 ส่งสำเนาข้อความที่บอทส่งให้ลูกค้า ไปที่ระบบแชทของร้าน (แอดมินเห็นคำตอบของบอทในห้องแชท) — ดู docs/chat-mirror.md
+  # ค่า = ที่อยู่ webhook ของบัญชีนี้ในระบบแชท ต่อท้ายด้วย /bot-messages · ว่าง = ปิด (บอททำงานเหมือนเดิมทุกอย่าง)
+  chat-mirror:
+    url: ${CHAT_MIRROR_URL:}
   welcome-card:
     # ข้อความเพิ่ม (คั่นด้วย ,) ที่ให้บอทตอบด้วยการ์ดต้อนรับ — นอกจากค่าตั้งต้น "ทันใจทันใช้" / "ไอโฟนแลกเงิน"
     extra-triggers: ${WELCOME_MENU_TRIGGERS:}
