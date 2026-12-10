@@ -354,10 +354,10 @@ class BalloonFlowServiceTests {
 
         String reply = service.processMessage(user, "15");
 
-        // iPhone Duo: รับซื้อ 21,000 / 15 เดือน งวดละ 3,490 → ได้รับ 17,510
-        assertThat(reply).startsWith("ลูกค้ารับยอด 21,000 บาท ชำระ 15 เดือน\n\n")
-                .contains("ตรงนี้งวดแรกจะถูกหัก 3,490 นะครับ")
-                .contains("ยอดที่ได้รับ 17,510 นะครับ");
+        // iPhone Duo: รับซื้อ 18,000 / 15 เดือน งวดละ 2,990 → ได้รับ 15,010
+        assertThat(reply).startsWith("ลูกค้ารับยอด 18,000 บาท ชำระ 15 เดือน\n\n")
+                .contains("ตรงนี้งวดแรกจะถูกหัก 2,990 นะครับ")
+                .contains("ยอดที่ได้รับ 15,010 นะครับ");
         verify(lineMessageService).sendSuccessCard(anyString(), anyString(), anyString(), anyString(), anyString(),
                 org.mockito.ArgumentMatchers.startsWith("รุ่น: iPhone Duo 256GB\n"));
     }

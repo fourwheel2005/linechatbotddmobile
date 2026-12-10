@@ -37,7 +37,9 @@ class BalloonPriceTableTests {
     private static final Map<String, int[]> SHOP_PRICE_TABLE = new LinkedHashMap<>();
 
     static {
-        // ตัวเลขทั้งบล็อกนี้ generate จาก iphone_old_customer_installment_prices.csv โดยตรง — ห้ามพิมพ์มือ
+        // ตัวเลขทั้งบล็อกนี้ generate จาก CSV ของร้านโดยตรง — ห้ามพิมพ์มือ
+        //   13 mini – 16 Pro Max : iphone_old_customer_installment_prices.csv
+        //   17 – 18 Pro Max, Duo : iphone_17_18_new_customer_installment_prices.csv
         SHOP_PRICE_TABLE.put("13 mini",    new int[]{3000,  1190,  890,  790,  690});
         SHOP_PRICE_TABLE.put("13",         new int[]{4000,  1290, 1090,  890,  790});
         SHOP_PRICE_TABLE.put("13 Pro",     new int[]{5000,  1590, 1390, 1190,  990});
@@ -55,15 +57,15 @@ class BalloonPriceTableTests {
         SHOP_PRICE_TABLE.put("16 Plus",    new int[]{11000, 3890, 2990, 2590, 2190, 1890});
         SHOP_PRICE_TABLE.put("16 Pro",     new int[]{13000, 4590, 3590, 2990, 2590, 2090});
         SHOP_PRICE_TABLE.put("16 Pro Max", new int[]{15000, 5290, 4090, 3390, 2990, 2490});
-        SHOP_PRICE_TABLE.put("17",         new int[]{13000, 4590, 3590, 2990, 2590, 2090});
+        SHOP_PRICE_TABLE.put("17",         new int[]{10000, 3490, 2790, 2290, 1990, 1690});
         SHOP_PRICE_TABLE.put("17e",        new int[]{7000,  2490, 1990, 1690, 1490, 1190});
-        SHOP_PRICE_TABLE.put("17 Air",     new int[]{12000, 4190, 3290, 2790, 2390, 1990});
-        SHOP_PRICE_TABLE.put("17 Pro",     new int[]{15000, 5290, 4090, 3390, 2990, 2490});
-        SHOP_PRICE_TABLE.put("17 Pro Max", new int[]{16000, 5590, 4390, 3690, 3190, 2690});
-        SHOP_PRICE_TABLE.put("18",         new int[]{16000, 5590, 4390, 3690, 3190, 2690});
-        SHOP_PRICE_TABLE.put("18 Pro",     new int[]{18000, 6190, 4890, 4090, 3590, 2990});
-        SHOP_PRICE_TABLE.put("18 Pro Max", new int[]{20000, 6990, 5490, 4590, 3990, 3290});
-        SHOP_PRICE_TABLE.put("Duo",        new int[]{21000, 7290, 5690, 4790, 4190, 3490});
+        SHOP_PRICE_TABLE.put("17 Air",     new int[]{9000,  3190, 2490, 2090, 1790, 1490});
+        SHOP_PRICE_TABLE.put("17 Pro",     new int[]{11000, 3890, 2990, 2590, 2190, 1890});
+        SHOP_PRICE_TABLE.put("17 Pro Max", new int[]{13000, 4590, 3590, 2990, 2590, 2090});
+        SHOP_PRICE_TABLE.put("18",         new int[]{13000, 4590, 3590, 2990, 2590, 2090});
+        SHOP_PRICE_TABLE.put("18 Pro",     new int[]{15000, 5290, 4090, 3390, 2990, 2490});
+        SHOP_PRICE_TABLE.put("18 Pro Max", new int[]{17000, 5890, 4690, 3890, 3390, 2790});
+        SHOP_PRICE_TABLE.put("Duo",        new int[]{18000, 6190, 4890, 4090, 3590, 2990});
     }
 
     private UserStateRepository userStateRepository;
@@ -159,7 +161,7 @@ class BalloonPriceTableTests {
     @Test
     void longestTenorIsFifteenMonths() {
         assertThat(quoteFor("17 Pro Max"))
-                .contains("- 15 เดือน: งวดละ 2,690 บ.")
+                .contains("- 15 เดือน: งวดละ 2,090 บ.")
                 .contains("(พิมพ์ตัวเลข 6, 8, 10, 12 หรือ 15 ได้เลยครับ)");
     }
 
@@ -169,14 +171,14 @@ class BalloonPriceTableTests {
         assertThat(quoteFor("iPhone 15 Pro")).contains("ยอดรับซื้อ: 12,000 บ.");
         assertThat(quoteFor("15 promax")).contains("ยอดรับซื้อ: 13,000 บ.");
         assertThat(quoteFor("16E")).contains("ยอดรับซื้อ: 7,000 บ.");
-        assertThat(quoteFor("  17   Pro  ")).contains("ยอดรับซื้อ: 15,000 บ.");
+        assertThat(quoteFor("  17   Pro  ")).contains("ยอดรับซื้อ: 11,000 บ.");
         assertThat(quoteFor("iphone15promax")).contains("ยอดรับซื้อ: 13,000 บ."); // พิมพ์ติดกันหมด
         assertThat(quoteFor("16e")).contains("ยอดรับซื้อ: 7,000 บ.");            // 16e ต้องไม่ถูกแยกเป็น "16 e"
         assertThat(quoteFor("17E")).contains("ยอดรับซื้อ: 7,000 บ.");
-        assertThat(quoteFor("iPhone 18 Pro Max")).contains("ยอดรับซื้อ: 20,000 บ.");
-        assertThat(quoteFor("iPhone Duo")).contains("ยอดรับซื้อ: 21,000 บ.");
-        assertThat(quoteFor("DUO")).contains("ยอดรับซื้อ: 21,000 บ.");
-        assertThat(quoteFor("18")).contains("ยอดรับซื้อ: 16,000 บ.");
+        assertThat(quoteFor("iPhone 18 Pro Max")).contains("ยอดรับซื้อ: 17,000 บ.");
+        assertThat(quoteFor("iPhone Duo")).contains("ยอดรับซื้อ: 18,000 บ.");
+        assertThat(quoteFor("DUO")).contains("ยอดรับซื้อ: 18,000 บ.");
+        assertThat(quoteFor("18")).contains("ยอดรับซื้อ: 13,000 บ.");
     }
 
     @Test
@@ -197,7 +199,7 @@ class BalloonPriceTableTests {
         assertThat(user.getCurrentState()).isEqualTo("ADMIN_MODE");
         verify(lineMessageService).sendSuccessCard(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
-                org.mockito.ArgumentMatchers.contains("ผ่อน 15 เดือน งวดละ 3,490 บ."));
+                org.mockito.ArgumentMatchers.contains("ผ่อน 15 เดือน งวดละ 2,990 บ."));
     }
 
     @Test
@@ -241,7 +243,7 @@ class BalloonPriceTableTests {
         assertThat(reply).isNotBlank();
         verify(lineMessageService).sendSuccessCard(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
-                org.mockito.ArgumentMatchers.contains("ผ่อน 15 เดือน งวดละ 2,690 บ."));
+                org.mockito.ArgumentMatchers.contains("ผ่อน 15 เดือน งวดละ 2,090 บ."));
     }
 
     @Test
